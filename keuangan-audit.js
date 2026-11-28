@@ -1,7 +1,7 @@
 /* Keuangan UBNB - reconciliation and posted-journal reports, 2026-11-28. */
 (function(){
 'use strict';
-const version='2026.11.29-R18';
+const version='2026.11.29-R19';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>Number(v)||0;
 const money=v=>`${num(v)<0?'−':''}Rp ${Math.abs(num(v)).toLocaleString('id-ID')}`;
@@ -68,8 +68,12 @@ function equityRows(m){
  rows.push(['Akumulasi saldo laba sebelumnya setelah pembagian',e.ending],['Laba berjalan '+m.year,m.profit]);
  return rows;
 }
+function shuTimingText(m){
+ const year=Number(m.year);
+ return 'SHU yang dibayarkan pada '+year+' bersumber dari laba yang sudah diterima menjadi kas sampai akhir '+(year-1)+'. Penerimaan laba selama '+year+', termasuk angsuran margin akad lama, masuk perhitungan SHU '+(year+1)+'; bukan sumber pembagian SHU '+year+'. Realisasi tidak menjadi laba baru lagi. Jumlah yang akan dibagikan tetap mengikuti penetapan, cadangan dan hak pemodal.';
+}
 function equityMovementRows(m){
- const e=equityMovement(m),rows=[['Akumulasi saldo laba awal '+m.year,e.opening],['Pembagian SHU aktual',e.shu],['Ukhro yang dibayarkan',e.ukhro]];
+ const e=equityMovement(m),rows=[['Akumulasi saldo laba awal '+m.year,e.opening],['SHU dibayar '+m.year+' — laba diterima sampai '+(Number(m.year)-1),e.shu],['Ukhro yang dibayarkan',e.ukhro]];
  if(e.adjustments)rows.push(['Penyesuaian dan reklasifikasi saldo laba',e.adjustments]);
  rows.push(['Akumulasi saldo laba sebelumnya setelah pembagian',e.ending]);
  return rows;
@@ -77,7 +81,7 @@ function equityMovementRows(m){
 function equityHtml(m){
  const e=equityMovement(m);
  const rows=equityRows(m).map(([label,value])=>bsValueRow(label,value,'bs-account')).join('');
- const note=Number(m.year)>=2026?'<p class="pl-hint">Akumulasi saldo laba sebelumnya sudah termasuk cadangan pengembangan '+money(e.reserve)+'. Saldo laba bukan seluruhnya uang kas yang siap dibagikan.</p><details class="bs-notes"><summary>Penjelasan saldo laba dan pembagian SHU</summary>'+equityMovementRows(m).map(([label,value])=>bsValueRow(label,value,'bs-account')).join('')+bsValueRow('Selisih rekonsiliasi saldo laba',e.difference,'bs-subtotal')+'<details><summary>Rincian akun ekuitas</summary>'+bsGroup(m,'modal','Saldo akun setelah pembagian',-1)+'</details></details>':'';
+ const note=Number(m.year)>=2026?'<p class="pl-hint">Akumulasi saldo laba sebelumnya sudah termasuk cadangan pengembangan '+money(e.reserve)+'. Saldo laba bukan seluruhnya uang kas yang siap dibagikan.</p><p class="pl-hint">'+esc(shuTimingText(m))+'</p><details class="bs-notes"><summary>Penjelasan saldo laba dan pembagian SHU</summary>'+equityMovementRows(m).map(([label,value])=>bsValueRow(label,value,'bs-account')).join('')+bsValueRow('Selisih rekonsiliasi saldo laba',e.difference,'bs-subtotal')+'<details><summary>Rincian akun ekuitas</summary>'+bsGroup(m,'modal','Saldo akun setelah pembagian',-1)+'</details></details>':'';
  return '<div class="card bs-section"><h3>Ekuitas</h3>'+rows+bsValueRow('TOTAL EKUITAS',m.equity+m.profit,'bs-total')+note+'</div>';
 }
 function marginRealization(m){
@@ -111,10 +115,10 @@ function realizationRows(m){
  if(Number(m.year)<2026)return [];
  const r=marginRealization(m),rows=[
  ['Margin akad sebelum '+m.year+' — saldo piutang awal',r.openingOld],
- ['Realisasi margin akad sebelum '+m.year,r.receivedOld],
+ ['Realisasi selama '+m.year+' dari akad sebelum '+m.year,r.receivedOld],
  ['Sisa piutang margin akad sebelum '+m.year,r.oldEnd],
  ['Margin akad '+m.year+' yang dibentuk',r.newContracts],
- ['Realisasi margin akad '+m.year,r.receivedNew],
+ ['Realisasi selama '+m.year+' dari akad '+m.year,r.receivedNew],
  ['Sisa piutang margin akad '+m.year,r.newEnd],
  ['Total sisa piutang margin menurut jurnal',r.receivable],
  ['Selisih rekonsiliasi piutang margin',r.difference]];
@@ -125,7 +129,7 @@ function realizationHtml(m){
  if(Number(m.year)<2026)return '';
  const r=marginRealization(m),values=realizationRows(m),old=values.slice(0,3),current=values.slice(3,6);
  const block=(title,rows)=>'<div class="bs-group"><h4>'+esc(title)+'</h4>'+rows.map(([label,value])=>bsValueRow(label,value,'bs-account')).join('')+'</div>';
- return '<div class="card bs-section"><h3>Realisasi dan piutang margin pembiayaan</h3><p class="pl-hint">Per '+esc(m.end)+'. Saat angsuran margin diterima, realisasi bertambah dan piutang berkurang. Penerimaan ini tidak menjadi laba baru lagi, dan bukan tambahan aset di luar kas serta piutang pada neraca.</p>'+
+ return '<div class="card bs-section"><h3>Realisasi dan piutang margin pembiayaan</h3><p class="pl-hint">Per '+esc(m.end)+'. Saat angsuran margin diterima, realisasi bertambah dan piutang berkurang. Penerimaan ini tidak menjadi laba baru lagi, dan bukan tambahan aset di luar kas serta piutang pada neraca.</p><p class="pl-hint">'+esc(shuTimingText(m))+'</p>'+
  block('Akad sebelum '+m.year,old)+block('Akad '+m.year,current)+bsValueRow('Total sisa piutang margin menurut jurnal',r.receivable,'bs-total')+bsValueRow('Selisih rekonsiliasi piutang margin',r.difference,'bs-subtotal')+
  '<p class="pl-hint">'+(r.reconciled?'Rincian cocok dengan akun piutang margin.':'Rincian belum lengkap atau belum cocok dengan akun piutang margin; jangan gunakan sebagai angka SHU final.')+' Realisasi adalah penerimaan margin, belum otomatis merupakan seluruh SHU yang boleh dibagikan. Cadangan, pembagian sebelumnya dan hak pemodal diperhitungkan dalam keputusan SHU.</p></div>';
 }
@@ -134,7 +138,7 @@ function bsRows(m){const rows=[];
  const section=(group,title,sign)=>{rows.push([title,'']);for(const c of m.accounts.filter(c=>c.kelompok===group&&c.saldo!==0)){const name=c.kode==='2-201'?'Saldo laba lintas periode setelah pembagian':c.kode==='3-103'?'Laba tahun 2025 dibawa ke 2026':c.nama;rows.push([c.kode+' '+name,sign*c.saldo]);}};
  section('aktiva_lancar','ASET LANCAR',1);section('aktiva_tetap','ASET TETAP',1);rows.push(['TOTAL ASET',m.assets]);
  section('kewajiban','KEWAJIBAN',-1);rows.push(['TOTAL KEWAJIBAN',m.liabilities]);
- rows.push(['EKUITAS',''],...equityRows(m),['TOTAL EKUITAS',m.equity+m.profit],['TOTAL KEWAJIBAN + EKUITAS',m.liabilities+m.equity+m.profit],['SELISIH: ASET − (KEWAJIBAN + EKUITAS)',m.difference],['Catatan cadangan pengembangan (sudah termasuk saldo laba)',equityMovement(m).reserve]);return rows;}
+ rows.push(['EKUITAS',''],...equityRows(m),['TOTAL EKUITAS',m.equity+m.profit],['TOTAL KEWAJIBAN + EKUITAS',m.liabilities+m.equity+m.profit],['SELISIH: ASET − (KEWAJIBAN + EKUITAS)',m.difference],['Catatan cadangan pengembangan (sudah termasuk saldo laba)',equityMovement(m).reserve],['Periode pembagian SHU',shuTimingText(m)]);return rows;}
 function plUnit(c,j){
  if(c.kode==='4-401'&&String(j.referensi||'').startsWith('AUD2-WRG-OVERPAY-'))return 'Warung';
  if(c.kode==='6-113'&&String(j.referensi||'').startsWith('FIN-PW4-WORKS-'))return 'Warung';
@@ -252,6 +256,7 @@ if(bmtPolicyText(m)){
  ['Angsuran','Menambah kas dan mengurangi piutang; margin akad tidak diakui kembali.'],
  ['Saldo penyesuaian ekuitas awal',num(m.balances.get('3-104'))],
  ['Saldo margin ditangguhkan',-num(m.balances.get('1-114'))],
+ ['Periode penerimaan dan pembagian SHU',shuTimingText(m)],
  ['Bagi hasil pemodal','Tetap berdasarkan penerimaan sesuai perjanjian; tidak disamakan dengan laba akad.'],
  ['Ijarah','Tetap mengikuti pencatatan sewa; perubahan ini hanya untuk murabahah.'],
  ['Temuan saldo awal','Kelompok3: angsuran2025 benarRp1.540.000, berbedaRp100.000 dari laporan lama; alokasi DP Aries ditelusuri terpisah.'],
@@ -259,8 +264,8 @@ if(bmtPolicyText(m)){
  ]);noteSheet['!cols']=[{wch:32},{wch:105}];XLSX.utils.book_append_sheet(wb,noteSheet,'Catatan BMT');
 }
 if(Number(m.year)>=2026){
- const er=[['Pergerakan ekuitas','Per '+m.end],['Uraian','Rupiah'],...equityMovementRows(m),['Cadangan pengembangan (termasuk saldo laba)',equityMovement(m).reserve],['Selisih rekonsiliasi saldo laba',equityMovement(m).difference]];
- const rr=[['Realisasi dan piutang margin','Per '+m.end],['Uraian','Rupiah'],...realizationRows(m),['Catatan','Realisasi menambah kas dan mengurangi piutang; tidak menambah laba atau ekuitas kembali. Bukan angka SHU final.']];
+ const er=[['Pergerakan ekuitas','Per '+m.end],['Uraian','Rupiah'],...equityMovementRows(m),['Cadangan pengembangan (termasuk saldo laba)',equityMovement(m).reserve],['Selisih rekonsiliasi saldo laba',equityMovement(m).difference],['Periode pembagian SHU',shuTimingText(m)]];
+ const rr=[['Realisasi dan piutang margin','Per '+m.end],['Uraian','Rupiah'],...realizationRows(m),['Periode pembagian SHU',shuTimingText(m)],['Catatan','Realisasi menambah kas dan mengurangi piutang; tidak menambah laba atau ekuitas kembali. Bukan angka SHU final.']];
  const mr=[['Sumber realisasi margin','Per '+m.end],['Tanggal','Nomor akad','Kelompok akad','ID angsuran','Margin diterima','ID jurnal sumber'],...marginRealization(m).lines];
  for(const [name,data]of [['Pergerakan Ekuitas',er],['Realisasi Margin',rr],['Sumber Realisasi',mr]]){
   const sh=XLSX.utils.aoa_to_sheet(data);sh['!cols']=name==='Sumber Realisasi'?[{wch:14},{wch:26},{wch:24},{wch:15},{wch:22},{wch:18}]:[{wch:78},{wch:30}];
