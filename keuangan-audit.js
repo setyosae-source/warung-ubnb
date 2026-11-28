@@ -1,7 +1,7 @@
 /* Keuangan UBNB - reconciliation and posted-journal reports, 2026-11-28. */
 (function(){
 'use strict';
-const version='2026.11.29-R19';
+const version='2026.11.29-R20';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>Number(v)||0;
 const money=v=>`${num(v)<0?'−':''}Rp ${Math.abs(num(v)).toLocaleString('id-ID')}`;
@@ -14,14 +14,14 @@ function ledger(y,dateOverride=null){
  const end=dateOverride||selectedDate(y), start=y+'-01-01';
  const heads=new Map((D.jurnal_umum||[]).filter(j=>j.status==='posted'&&j.tanggal<=end&&(Number(y)>=2026?(j.referensi==='NERACA-2025'||j.tanggal>= '2026-01-01'):(j.referensi==='NERACA-'+y))).map(j=>[j.id,j]));
  const coa=new Map((D.coa||[]).map(c=>[c.id,c]));
- const balances=new Map(), yearly=new Map(), unitAdjust={Warung:0,PPOB:0}, revenueAdjust={Warung:0,'Servis / lainnya':0};
+ const balances=new Map(), yearly=new Map(), unitAdjust={Warung:0,PPOB:0}, revenueAdjust={Warung:0,'Organisasi / lainnya':0};
  for(const d of D.jurnal_detail||[]){
   const j=heads.get(d.jurnal_id),c=coa.get(d.coa_id);if(!j||!c)continue;
   const v=num(d.debit)-num(d.kredit);balances.set(c.kode,(balances.get(c.kode)||0)+v);
   if(j.tanggal>=start&&plGroups.has(c.kelompok)){
    yearly.set(c.kode,(yearly.get(c.kode)||0)+v);
    // Admin of store improvement belongs to Warung, ordinary bank top-up fees to PPOB.
-   if(c.kode==='4-401'&&String(j.referensi||'').startsWith('AUD2-WRG-OVERPAY-')){revenueAdjust.Warung-=v;revenueAdjust['Servis / lainnya']+=v;}
+   if(c.kode==='4-401'&&String(j.referensi||'').startsWith('AUD2-WRG-OVERPAY-')){revenueAdjust.Warung-=v;revenueAdjust['Organisasi / lainnya']+=v;}
    if(c.kode==='6-113'&&String(j.referensi||'').startsWith('FIN-PW4-WORKS-')){unitAdjust.Warung-=v;unitAdjust.PPOB+=v;}
   }
  }
@@ -30,8 +30,8 @@ function ledger(y,dateOverride=null){
  const sum=group=>accounts.filter(c=>c.kelompok===group).reduce((s,c)=>s+c.saldo,0);
  const profit=-income.reduce((s,c)=>s+c.saldo,0);
  const assets=sum('aktiva_lancar')+sum('aktiva_tetap'),liabilities=-sum('kewajiban'),equity=-sum('modal');
- const stats={};for(const n of ['Warung','PPOB','BMT','Laundry','Servis / lainnya','Marketplace / JAWARA','Organisasi / lainnya'])stats[n]={revenue:0,hpp:0,cost:0,gross:0,net:0};
- for(const c of income){let u='Organisasi / lainnya';if(['4-101','5-101','6-101','6-114'].includes(c.kode))u='Warung';else if(['4-201','4-403','5-201','6-113'].includes(c.kode))u='PPOB';else if(['4-301','4-302','5-302','6-102','6-107'].includes(c.kode))u='BMT';else if(c.kode==='4-402')u='Laundry';else if(c.kode==='4-401')u='Servis / lainnya';
+ const stats={};for(const n of ['Warung','PPOB','BMT','Laundry','Kerja Sama Servis - Pak Larjo','Organisasi / lainnya'])stats[n]={revenue:0,hpp:0,cost:0,gross:0,net:0};
+ for(const c of income){let u='Organisasi / lainnya';if(['4-101','5-101','6-101','6-114'].includes(c.kode))u='Warung';else if(['4-201','4-403','5-201','6-113'].includes(c.kode))u='PPOB';else if(['4-301','4-302','5-302','6-102','6-107'].includes(c.kode))u='BMT';else if(c.kode==='4-402')u='Laundry';else if(c.kode==='4-404')u='Kerja Sama Servis - Pak Larjo';
   if(c.kelompok==='pendapatan')stats[u].revenue-=c.saldo;else if(c.kelompok==='hpp')stats[u].hpp+=c.saldo;else stats[u].cost+=c.saldo;
  }
  const units={};for(const [n,u] of Object.entries(stats)){u.cost-=unitAdjust[n]||0;u.revenue+=revenueAdjust[n]||0;u.gross=u.revenue-u.hpp;u.net=u.gross-u.cost;units[n]=u.net;}
@@ -146,7 +146,7 @@ function plUnit(c,j){
  if(['4-201','4-403','5-201','6-113'].includes(c.kode))return 'PPOB';
  if(['4-301','4-302','5-302','6-102','6-107'].includes(c.kode))return 'BMT';
  if(c.kode==='4-402')return 'Laundry';
- if(c.kode==='4-401')return 'Servis / lainnya';
+ if(c.kode==='4-404')return 'Kerja Sama Servis - Pak Larjo';
  return 'Organisasi / lainnya';
 }
 function plDetails(m){
@@ -157,7 +157,7 @@ function plDetails(m){
   const j=heads.get(d.jurnal_id),c=coa.get(d.coa_id);if(!j||!c||!plGroups.has(c.kelompok))continue;
   const unit=plUnit(c,j),kind=c.kelompok==='pendapatan'?'revenue':c.kelompok==='hpp'?'hpp':'cost',value=(kind==='revenue'?-1:1)*(num(d.debit)-num(d.kredit));
   if(!value)continue;
-  let a=units[unit].get(c.kode);if(!a){a={kode:c.kode,nama:c.nama,kind,total:0,lines:[]};units[unit].set(c.kode,a);}
+  let a=units[unit].get(c.kode);if(!a){a={kode:c.kode,nama:c.kode==='4-401'&&unit==='Warung'?'Pendapatan Lain-lain Warung - Kelebihan Pembayaran':c.nama,kind,total:0,lines:[]};units[unit].set(c.kode,a);}
   a.total+=value;a.lines.push({id:d.id,journalId:j.id,date:j.tanggal,number:j.no_jurnal||'#'+j.id,reference:j.referensi||'',description:j.keterangan||'',debit:num(d.debit),credit:num(d.kredit),value});
  }
  for(const [n,accounts] of Object.entries(units)){
@@ -192,7 +192,7 @@ function plRows(m,details=plDetails(m)){
    rows.push([title,'']);for(const a of details[n].filter(a=>a.kind===kind))rows.push([a.kode+' '+a.nama,a.total]);
    rows.push(['TOTAL '+title.toUpperCase(),total]);
   }
-  rows.push(['LABA / RUGI BERSIH '+n,u.net]);
+  rows.push(['LABA / RUGI BERSIH '+n,u.net]);if(n==='Kerja Sama Servis - Pak Larjo')rows.push(['Catatan','Pendapatan hanya bagian hasil usaha servis yang diterima UB; bukan omzet penuh atau biaya mitra.']);
  }
  rows.push(['REKAP KESELURUHAN UBNB',''],['Total pendapatan',m.totals.revenue],['Total HPP / beban langsung',m.totals.hpp],['LABA KOTOR SEBELUM BIAYA',m.totals.gross],['Total biaya dan beban',m.totals.cost],['LABA BERSIH',m.profit]);return rows;
 }
@@ -231,8 +231,8 @@ function plSummary(m){
  return '<div class="card pl-recap"><h3>Rekap per usaha</h3><div class="pl-desktop">'+tbl(['Usaha / alokasi','Pendapatan','HPP','Laba kotor','Biaya','Laba bersih'],Object.entries(m.stats).map(([n,u])=>[esc(n),money(u.revenue),money(u.hpp),money(u.gross),money(u.cost),money(u.net)]).concat([['TOTAL UBNB',money(t.revenue),money(t.hpp),money(t.gross),money(t.cost),money(t.net)]]))+'</div><div class="pl-mobile">'+tbl(['Usaha','Laba / rugi bersih'],Object.entries(m.stats).map(([n,u])=>[esc(n),money(u.net)]).concat([['TOTAL UBNB',money(t.net)]]))+'</div><p class="pl-hint">Rincian pendapatan, HPP, dan biaya beserta akun penyusunnya langsung ditampilkan di bawah.</p></div>';
 }
 function renderPL(y){try{validData();const m=ledger(y),accounts=plDetails(m);lastRows.labarugi=plRows(m,accounts);window._lrData={tahun:y,labaBersih:m.profit,...m};
- const detail=Object.entries(m.stats).map(([n,u])=>`<div class="card pl-unit"><h3>${esc(n)}</h3>${plUnitTable(accounts[n],u)}</div>`).join('');
- const t=m.totals;document.getElementById('lr-content').innerHTML=plContext(m)+plSummary(m)+detail+`<div class="card"><h3>Rekap keseluruhan UBNB</h3>${tbl(['Uraian','Rupiah'],[['Total pendapatan',money(t.revenue)],['Total HPP / beban langsung',money(t.hpp)],['LABA KOTOR SEBELUM BIAYA',money(t.gross)],['Total biaya dan beban',money(t.cost)],['LABA BERSIH UBNB',money(m.profit)]])}<p>Laundry berdasarkan komisi. Admin renovasi PW4 masuk Warung; admin top-up biasa masuk PPOB. Seluruh nilai memperhitungkan jurnal pembalik. Renovasi PW4 belum siap dipakai; dicatat sebagai aset dalam pengerjaan dan belum disusutkan. SHU dan ukhro pembagian laba 2025 tidak menjadi biaya 2026. Laba nol tanpa transaksi belum membuktikan unit tidak beroperasi.</p><details><summary>Rincian akun konsolidasi</summary>${tbl(['Akun','Rupiah'],m.income.filter(c=>c.saldo!==0).map(c=>[esc(c.kode+' '+c.nama),money(c.kelompok==='pendapatan'?-c.saldo:c.saldo)]))}</details></div>`+realizationHtml(m)+bmtPolicyHtml(m);
+ const detail=Object.entries(m.stats).map(([n,u])=>`<div class="card pl-unit"><h3>${esc(n)}</h3>${n==='Kerja Sama Servis - Pak Larjo'?'<p class="pl-hint">Pendapatan hanya bagian hasil usaha servis yang diterima UB dari Pak Larjo; bukan omzet penuh usaha mitra. Biaya mitra tidak dicatat ulang.</p>':''}${plUnitTable(accounts[n],u)}</div>`).join('');
+ const t=m.totals;document.getElementById('lr-content').innerHTML=plContext(m)+plSummary(m)+detail+`<div class="card"><h3>Rekap keseluruhan UBNB</h3>${tbl(['Uraian','Rupiah'],[['Total pendapatan',money(t.revenue)],['Total HPP / beban langsung',money(t.hpp)],['LABA KOTOR SEBELUM BIAYA',money(t.gross)],['Total biaya dan beban',money(t.cost)],['LABA BERSIH UBNB',money(m.profit)]])}<p>Laundry berdasarkan komisi. Kerja sama servis Pak Larjo hanya mencatat bagian hasil usaha UB. Pendapatan lain-lain Warung berasal dari kelebihan pembayaran pelanggan. Admin renovasi PW4 masuk Warung; admin top-up biasa masuk PPOB. Seluruh nilai memperhitungkan jurnal pembalik. Renovasi PW4 belum siap dipakai; dicatat sebagai aset dalam pengerjaan dan belum disusutkan. SHU dan ukhro pembagian laba 2025 tidak menjadi biaya 2026. Laba nol tanpa transaksi belum membuktikan unit tidak beroperasi.</p><details><summary>Rincian akun konsolidasi</summary>${tbl(['Akun','Rupiah'],m.income.filter(c=>c.saldo!==0).map(c=>[esc(c.kode+' '+c.nama),money(c.kelompok==='pendapatan'?-c.saldo:c.saldo)]))}</details></div>`+realizationHtml(m)+bmtPolicyHtml(m);
  }catch(e){document.getElementById('lr-content').textContent=e.message;}}
 function exportReport(kind){if(!window.XLSX)return toast('Excel belum tersedia',true);try{validData();}catch(e){return toast(e.message,true);}const y=Number(document.getElementById(kind==='neraca'?'neraca-tahun':'lr-tahun').value),m=ledger(y);lastRows[kind]=kind==='neraca'?bsRows(m):plRows(m);const rows=[[kind==='neraca'?'NERACA UBNB':'LABA RUGI UBNB'],['Per',m.end],['Status','Sementara; jurnal posted'],[],...lastRows[kind]];const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:65},{wch:24}];for(const [key,cell] of Object.entries(ws))if(cell&&typeof cell.v==='number')cell.z='#,##0;(#,##0);"-"';const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,kind==='neraca'?'Neraca':'Laba Rugi');if(kind==='labarugi'){
  const details=plDetails(m);
