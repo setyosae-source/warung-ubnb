@@ -1,7 +1,7 @@
 /* Keuangan UBNB - reconciliation and posted-journal reports, 2026-11-28. */
 (function(){
 'use strict';
-const version='2026.11.28-R16';
+const version='2026.11.29-R17';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>Number(v)||0;
 const money=v=>`${num(v)<0?'−':''}Rp ${Math.abs(num(v)).toLocaleString('id-ID')}`;
@@ -42,11 +42,94 @@ function ledger(y,dateOverride=null){
 function validData(){if(window.financeLoadError||!D.jurnal_umum.length||!D.coa.length)throw Error('Jurnal belum lengkap. Muat ulang sebelum membaca laporan.');}
 function tbl(headers,rows){return '<div class="tbl-wrap"><table class="tbl"><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr'+(/^(TOTAL|LABA |SELISIH)/.test(String(r[0]))?' class="row-subtotal"':'')+'>'+r.map((v,i)=>'<td'+(/^[-−]?Rp\s/.test(String(v))?' class="rp"':'')+'>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';}
 function context(m){return `<div class="card"><strong>Laporan sementara berbasis jurnal posted · ${version}</strong><p>Per ${esc(m.end)}. Saldo awal memakai NERACA-2025, ditambah mutasi jurnal 2026; rekap laba rugi 2025 tidak dijumlahkan kembali. SHU dan ukhro laba 2025 mengurangi ekuitas. Kas fisik masih direkonsiliasi.</p><label class="no-print">Tanggal batas laporan <input type="date" value="${esc(m.end)}" onchange="FinanceAudit.setCutoff(this.value)"></label></div>`;}
+
+const retainedCodes=new Set(['2-201','3-103','3-106']);
+function reportHeads(m){
+ return new Map((D.jurnal_umum||[]).filter(j=>j.status==='posted'&&j.tanggal<=m.end&&(Number(m.year)>=2026?(j.referensi==='NERACA-2025'||j.tanggal>='2026-01-01'):j.referensi==='NERACA-'+m.year)).map(j=>[j.id,j]));
+}
+function equityMovement(m){
+ const heads=reportHeads(m),coa=new Map(D.coa.map(c=>[c.id,c])),start=m.year+'-01-01';
+ let opening=0,shu=0,ukhro=0,adjustments=0;
+ for(const d of D.jurnal_detail||[]){
+  const j=heads.get(d.jurnal_id),c=coa.get(d.coa_id);if(!j||!c||!retainedCodes.has(c.kode))continue;
+  const value=num(d.kredit)-num(d.debit);if(j.tanggal<start){opening+=value;continue;}
+  if(String(j.referensi||'').startsWith('FIN-SHU-MPPS-'))shu+=value;
+  else if(String(j.referensi||'').startsWith('FIN-UKHRO-'))ukhro+=value;
+  else adjustments+=value;
+ }
+ const ending=m.accounts.filter(c=>retainedCodes.has(c.kode)).reduce((s,c)=>s-c.saldo,0);
+ const capital=m.accounts.filter(c=>c.kelompok==='modal'&&!retainedCodes.has(c.kode));
+ const check=opening+shu+ukhro+adjustments-ending;
+ return {opening,shu,ukhro,adjustments,ending,capital,reserve:-num(m.balances.get('3-106')),difference:check};
+}
+function equityRows(m){
+ if(Number(m.year)<2026)return m.accounts.filter(c=>c.kelompok==='modal'&&c.saldo!==0).map(c=>[c.kode+' '+c.nama,-c.saldo]).concat([['Laba berjalan '+m.year,m.profit]]);
+ const e=equityMovement(m),rows=e.capital.filter(c=>c.saldo!==0).map(c=>[c.kode+' '+c.nama,-c.saldo]);
+ rows.push(['Akumulasi saldo laba awal '+m.year,e.opening],['Laba berjalan '+m.year,m.profit],['Pembagian SHU aktual',e.shu],['Ukhro yang dibayarkan',e.ukhro]);
+ if(e.adjustments)rows.push(['Penyesuaian dan reklasifikasi saldo laba',e.adjustments]);
+ return rows;
+}
+function equityHtml(m){
+ const e=equityMovement(m);
+ const rows=equityRows(m).map(([label,value])=>bsValueRow(label,value,'bs-account')).join('');
+ const note=Number(m.year)>=2026?'<p class="pl-hint">Cadangan pengembangan '+money(e.reserve)+' sudah termasuk dalam akumulasi saldo laba; tidak ditambahkan kembali. Pergerakan ekuitas bukan jumlah kas yang tersedia untuk SHU.</p><details class="bs-notes"><summary>Rincian akun ekuitas dan rekonsiliasi</summary>'+bsGroup(m,'modal','Saldo akun setelah pembagian',-1)+bsValueRow('Akumulasi saldo laba setelah pembagian (termasuk cadangan)',e.ending,'bs-subtotal')+bsValueRow('Selisih rekonsiliasi saldo laba',e.difference,'bs-subtotal')+'</details>':'';
+ return '<div class="card bs-section"><h3>Ekuitas</h3>'+rows+bsValueRow('TOTAL EKUITAS',m.equity+m.profit,'bs-total')+note+'</div>';
+}
+function marginRealization(m){
+ const heads=reportHeads(m),coa=new Map(D.coa.map(c=>[c.id,c])),akad=new Map((D.bmt_akad||[]).map(a=>[Number(a.id),a])),payments=new Map((D.bmt_angsuran||[]).map(a=>[Number(a.id),a])),start=m.year+'-01-01';
+ const result={openingOld:0,newContracts:0,receivedOld:0,receivedNew:0,oldEnd:0,newEnd:0,unclassified:0,lines:[]};
+ for(const d of D.jurnal_detail||[]){
+  const j=heads.get(d.jurnal_id),c=coa.get(d.coa_id);if(!j||!c)continue;
+  const ref=String(j.referensi||''),movement=num(d.debit)-num(d.kredit),formation=ref.match(/^(?:AUD|AUTO)-BMT-MARGIN-(\d+)$/),real=ref.match(/^AUD-BMT-REAL-(\d+)$/);
+  if(c.kode==='1-112'&&ref==='NERACA-2025'){result.openingOld+=movement;continue;}
+  if(c.kode==='1-112'&&formation){
+   const a=akad.get(Number(formation[1]));if(!a){result.unclassified++;continue;}
+   if(a.tanggal_akad<start)result.openingOld+=movement;else result.newContracts+=movement;
+   continue;
+  }
+  // These source entries measure received margin; their policy reversals prevent recognition as new income.
+  if(c.kode==='4-301'&&real){
+   const p=payments.get(Number(real[1])),a=p&&akad.get(Number(p.akad_id));
+   if(!p||!a){result.unclassified++;continue;}
+   const received=-movement;
+   if(j.tanggal<start){result.openingOld-=received;continue;}
+   const old=a.tanggal_akad<start;if(old)result.receivedOld+=received;else result.receivedNew+=received;
+   result.lines.push([j.tanggal,a.no_akad||String(a.id),old?'Akad sebelum '+m.year:'Akad '+m.year,p.id,received,j.id]);
+  }
+ }
+ result.oldEnd=result.openingOld-result.receivedOld;result.newEnd=result.newContracts-result.receivedNew;
+ result.receivable=num(m.balances.get('1-112'));result.difference=result.oldEnd+result.newEnd-result.receivable;
+ result.reconciled=result.unclassified===0&&Math.abs(result.difference)<0.01;
+ result.lines.sort((a,b)=>a[0].localeCompare(b[0])||a[3]-b[3]);return result;
+}
+function realizationRows(m){
+ if(Number(m.year)<2026)return [];
+ const r=marginRealization(m),rows=[
+ ['Margin akad sebelum '+m.year+' — saldo piutang awal',r.openingOld],
+ ['Realisasi margin akad sebelum '+m.year,r.receivedOld],
+ ['Sisa piutang margin akad sebelum '+m.year,r.oldEnd],
+ ['Margin akad '+m.year+' yang dibentuk',r.newContracts],
+ ['Realisasi margin akad '+m.year,r.receivedNew],
+ ['Sisa piutang margin akad '+m.year,r.newEnd],
+ ['Total sisa piutang margin menurut jurnal',r.receivable],
+ ['Selisih rekonsiliasi piutang margin',r.difference]];
+ if(r.unclassified)rows.push(['Baris realisasi/akad belum teridentifikasi',r.unclassified]);
+ return rows;
+}
+function realizationHtml(m){
+ if(Number(m.year)<2026)return '';
+ const r=marginRealization(m),values=realizationRows(m),old=values.slice(0,3),current=values.slice(3,6);
+ const block=(title,rows)=>'<div class="bs-group"><h4>'+esc(title)+'</h4>'+rows.map(([label,value])=>bsValueRow(label,value,'bs-account')).join('')+'</div>';
+ return '<div class="card bs-section"><h3>Realisasi dan piutang margin pembiayaan</h3><p class="pl-hint">Per '+esc(m.end)+'. Saat angsuran margin diterima, realisasi bertambah dan piutang berkurang. Penerimaan ini tidak menjadi laba baru lagi, dan bukan tambahan aset di luar kas serta piutang pada neraca.</p>'+
+ block('Akad sebelum '+m.year,old)+block('Akad '+m.year,current)+bsValueRow('Total sisa piutang margin menurut jurnal',r.receivable,'bs-total')+bsValueRow('Selisih rekonsiliasi piutang margin',r.difference,'bs-subtotal')+
+ '<p class="pl-hint">'+(r.reconciled?'Rincian cocok dengan akun piutang margin.':'Rincian belum lengkap atau belum cocok dengan akun piutang margin; jangan gunakan sebagai angka SHU final.')+' Realisasi adalah penerimaan margin, belum otomatis merupakan seluruh SHU yang boleh dibagikan. Cadangan, pembagian sebelumnya dan hak pemodal diperhitungkan dalam keputusan SHU.</p></div>';
+}
+
 function bsRows(m){const rows=[];
- const section=(group,title,sign)=>{rows.push([title,'']);for(const c of m.accounts.filter(c=>c.kelompok===group&&c.saldo!==0)){const name=c.kode==='3-103'?'Laba tahun 2025 dibawa ke 2026':c.nama;rows.push([c.kode+' '+name,sign*c.saldo]);}};
+ const section=(group,title,sign)=>{rows.push([title,'']);for(const c of m.accounts.filter(c=>c.kelompok===group&&c.saldo!==0)){const name=c.kode==='2-201'?'Saldo laba lintas periode setelah pembagian':c.kode==='3-103'?'Laba tahun 2025 dibawa ke 2026':c.nama;rows.push([c.kode+' '+name,sign*c.saldo]);}};
  section('aktiva_lancar','ASET LANCAR',1);section('aktiva_tetap','ASET TETAP',1);rows.push(['TOTAL ASET',m.assets]);
  section('kewajiban','KEWAJIBAN',-1);rows.push(['TOTAL KEWAJIBAN',m.liabilities]);
- section('modal','EKUITAS',-1);rows.push(['Laba berjalan '+m.year,m.profit],['TOTAL EKUITAS',m.equity+m.profit],['TOTAL KEWAJIBAN + EKUITAS',m.liabilities+m.equity+m.profit],['SELISIH: ASET − (KEWAJIBAN + EKUITAS)',m.difference]);return rows;}
+ rows.push(['EKUITAS',''],...equityRows(m),['TOTAL EKUITAS',m.equity+m.profit],['TOTAL KEWAJIBAN + EKUITAS',m.liabilities+m.equity+m.profit],['SELISIH: ASET − (KEWAJIBAN + EKUITAS)',m.difference],['Catatan cadangan pengembangan (sudah termasuk saldo laba)',equityMovement(m).reserve]);return rows;}
 function plUnit(c,j){
  if(c.kode==='4-401'&&String(j.referensi||'').startsWith('AUD2-WRG-OVERPAY-'))return 'Warung';
  if(c.kode==='6-113'&&String(j.referensi||'').startsWith('FIN-PW4-WORKS-'))return 'Warung';
@@ -109,7 +192,7 @@ function bsValueRow(label,value,kind='',code=''){
 }
 function bsGroup(m,group,title,sign){
  const accounts=m.accounts.filter(c=>c.kelompok===group&&c.saldo!==0);
- return '<div class="bs-group"><h4>'+esc(title)+'</h4>'+accounts.map(c=>bsValueRow(c.kode==='3-103'?'Laba tahun 2025 dibawa ke 2026':c.nama,sign*c.saldo,'bs-account',c.kode)).join('')+'</div>';
+ return '<div class="bs-group"><h4>'+esc(title)+'</h4>'+accounts.map(c=>bsValueRow(c.kode==='2-201'?'Saldo laba lintas periode setelah pembagian':c.kode==='3-103'?'Laba tahun 2025 dibawa ke 2026':c.nama,sign*c.saldo,'bs-account',c.kode)).join('')+'</div>';
 }
 function cutoffChoices(end){
  return '<div class="cutoff-choices no-print"><span>Cutoff laporan:</span>'+[['2026-10-31','31 Okt'],['2026-11-28','28 Nov']].map(([date,label])=>'<button type="button" class="'+(end===date?'selected':'')+'" onclick="FinanceAudit.setCutoff(\''+date+'\')">'+label+'</button>').join('')+'</div>';
@@ -128,8 +211,8 @@ function renderBS(y){try{
  '<div class="card bs-check"><h3>Ringkasan neraca</h3>'+bsValueRow('Total aset',m.assets,'bs-total')+bsValueRow('Total kewajiban + ekuitas',m.liabilities+m.equity+m.profit,'bs-total')+bsValueRow('Selisih',m.difference,'bs-difference '+(balanced?'is-balanced':'is-unbalanced'))+'<p class="bs-status">'+(balanced?'Seimbang secara matematis.':'Belum seimbang; periksa rincian akun.')+'</p></div>'+
  '<div class="card bs-section"><h3>Aset</h3>'+bsGroup(m,'aktiva_lancar','Aset lancar',1)+bsValueRow('Subtotal aset lancar',m.accounts.filter(c=>c.kelompok==='aktiva_lancar').reduce((s,c)=>s+c.saldo,0),'bs-subtotal')+bsGroup(m,'aktiva_tetap','Aset tetap',1)+bsValueRow('Subtotal aset tetap',m.accounts.filter(c=>c.kelompok==='aktiva_tetap').reduce((s,c)=>s+c.saldo,0),'bs-subtotal')+bsValueRow('TOTAL ASET',m.assets,'bs-total')+'</div>'+
  '<div class="card bs-section"><h3>Kewajiban</h3>'+bsGroup(m,'kewajiban','Rincian kewajiban',-1)+bsValueRow('TOTAL KEWAJIBAN',m.liabilities,'bs-total')+'</div>'+
- '<div class="card bs-section"><h3>Ekuitas</h3>'+bsGroup(m,'modal','Modal dan laba ditahan',-1)+bsValueRow('Laba berjalan '+m.year,m.profit,'bs-account')+bsValueRow('TOTAL EKUITAS',m.equity+m.profit,'bs-total')+'</div>'+
- '<div class="card bs-check"><h3>Pemeriksaan keseimbangan</h3>'+bsValueRow('Total aset',m.assets,'bs-total')+bsValueRow('Total kewajiban + ekuitas',m.liabilities+m.equity+m.profit,'bs-total')+bsValueRow('Selisih',m.difference,'bs-difference '+(balanced?'is-balanced':'is-unbalanced'))+'<p class="bs-status">Selisih nol menunjukkan keseimbangan jurnal. Kecocokan kas fisik tetap diperiksa pada Rekonsiliasi Kas.</p></div>'+bmtPolicyHtml(m);
+ equityHtml(m)+
+ '<div class="card bs-check"><h3>Pemeriksaan keseimbangan</h3>'+bsValueRow('Total aset',m.assets,'bs-total')+bsValueRow('Total kewajiban + ekuitas',m.liabilities+m.equity+m.profit,'bs-total')+bsValueRow('Selisih',m.difference,'bs-difference '+(balanced?'is-balanced':'is-unbalanced'))+'<p class="bs-status">Selisih nol menunjukkan keseimbangan jurnal. Kecocokan kas fisik tetap diperiksa pada Rekonsiliasi Kas.</p></div>'+realizationHtml(m)+bmtPolicyHtml(m);
  }catch(e){document.getElementById('neraca-content').textContent=e.message;}}
 function plContext(m){
  return cutoffChoices(m.end)+'<div class="card pl-context"><div class="pl-context-top"><strong>Laba rugi sementara · '+esc(m.year)+'</strong><small>'+esc(version)+'</small></div><div class="pl-period"><span>Periode 01/01/'+esc(m.year)+' – '+esc(m.end.slice(8,10)+'/'+m.end.slice(5,7)+'/'+m.end.slice(0,4))+'</span><label class="no-print">Sampai tanggal<input type="date" value="'+esc(m.end)+'" onchange="FinanceAudit.setCutoff(this.value)"></label></div><details class="pl-hint"><summary>Dasar laporan</summary><p>Jurnal posted pada tahun dan tanggal yang dipilih, termasuk jurnal pembalik. Biaya bersama organisasi ditampilkan terpisah. SHU dan ukhro pembagian laba 2025 mengurangi ekuitas. Kas aktual masih direkonsiliasi.</p></details></div>';
@@ -140,7 +223,7 @@ function plSummary(m){
 }
 function renderPL(y){try{validData();const m=ledger(y),accounts=plDetails(m);lastRows.labarugi=plRows(m,accounts);window._lrData={tahun:y,labaBersih:m.profit,...m};
  const detail=Object.entries(m.stats).map(([n,u])=>`<div class="card pl-unit"><h3>${esc(n)}</h3>${plUnitTable(accounts[n],u)}</div>`).join('');
- const t=m.totals;document.getElementById('lr-content').innerHTML=plContext(m)+plSummary(m)+detail+`<div class="card"><h3>Rekap keseluruhan UBNB</h3>${tbl(['Uraian','Rupiah'],[['Total pendapatan',money(t.revenue)],['Total HPP / beban langsung',money(t.hpp)],['LABA KOTOR SEBELUM BIAYA',money(t.gross)],['Total biaya dan beban',money(t.cost)],['LABA BERSIH UBNB',money(m.profit)]])}<p>Laundry berdasarkan komisi. Admin renovasi PW4 masuk Warung; admin top-up biasa masuk PPOB. Seluruh nilai memperhitungkan jurnal pembalik. Renovasi PW4 belum siap dipakai; dicatat sebagai aset dalam pengerjaan dan belum disusutkan. SHU dan ukhro pembagian laba 2025 tidak menjadi biaya 2026. Laba nol tanpa transaksi belum membuktikan unit tidak beroperasi.</p><details><summary>Rincian akun konsolidasi</summary>${tbl(['Akun','Rupiah'],m.income.filter(c=>c.saldo!==0).map(c=>[esc(c.kode+' '+c.nama),money(c.kelompok==='pendapatan'?-c.saldo:c.saldo)]))}</details></div>`+bmtPolicyHtml(m);
+ const t=m.totals;document.getElementById('lr-content').innerHTML=plContext(m)+plSummary(m)+detail+`<div class="card"><h3>Rekap keseluruhan UBNB</h3>${tbl(['Uraian','Rupiah'],[['Total pendapatan',money(t.revenue)],['Total HPP / beban langsung',money(t.hpp)],['LABA KOTOR SEBELUM BIAYA',money(t.gross)],['Total biaya dan beban',money(t.cost)],['LABA BERSIH UBNB',money(m.profit)]])}<p>Laundry berdasarkan komisi. Admin renovasi PW4 masuk Warung; admin top-up biasa masuk PPOB. Seluruh nilai memperhitungkan jurnal pembalik. Renovasi PW4 belum siap dipakai; dicatat sebagai aset dalam pengerjaan dan belum disusutkan. SHU dan ukhro pembagian laba 2025 tidak menjadi biaya 2026. Laba nol tanpa transaksi belum membuktikan unit tidak beroperasi.</p><details><summary>Rincian akun konsolidasi</summary>${tbl(['Akun','Rupiah'],m.income.filter(c=>c.saldo!==0).map(c=>[esc(c.kode+' '+c.nama),money(c.kelompok==='pendapatan'?-c.saldo:c.saldo)]))}</details></div>`+realizationHtml(m)+bmtPolicyHtml(m);
  }catch(e){document.getElementById('lr-content').textContent=e.message;}}
 function exportReport(kind){if(!window.XLSX)return toast('Excel belum tersedia',true);try{validData();}catch(e){return toast(e.message,true);}const y=Number(document.getElementById(kind==='neraca'?'neraca-tahun':'lr-tahun').value),m=ledger(y);lastRows[kind]=kind==='neraca'?bsRows(m):plRows(m);const rows=[[kind==='neraca'?'NERACA UBNB':'LABA RUGI UBNB'],['Per',m.end],['Status','Sementara; jurnal posted'],[],...lastRows[kind]];const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:65},{wch:24}];for(const [key,cell] of Object.entries(ws))if(cell&&typeof cell.v==='number')cell.z='#,##0;(#,##0);"-"';const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,kind==='neraca'?'Neraca':'Laba Rugi');if(kind==='labarugi'){
  const details=plDetails(m);
@@ -169,6 +252,16 @@ if(bmtPolicyText(m)){
  ['Temuan saldo awal','Kelompok3: angsuran2025 benarRp1.540.000, berbedaRp100.000 dari laporan lama; alokasi DP Aries ditelusuri terpisah.'],
  ['Status',bmtPolicyText(m)]
  ]);noteSheet['!cols']=[{wch:32},{wch:105}];XLSX.utils.book_append_sheet(wb,noteSheet,'Catatan BMT');
+}
+if(Number(m.year)>=2026){
+ const er=[['Pergerakan ekuitas','Per '+m.end],['Uraian','Rupiah'],...equityRows(m),['TOTAL EKUITAS',m.equity+m.profit],['Cadangan pengembangan (termasuk saldo laba)',equityMovement(m).reserve],['Selisih rekonsiliasi saldo laba',equityMovement(m).difference]];
+ const rr=[['Realisasi dan piutang margin','Per '+m.end],['Uraian','Rupiah'],...realizationRows(m),['Catatan','Realisasi menambah kas dan mengurangi piutang; tidak menambah laba atau ekuitas kembali. Bukan angka SHU final.']];
+ const mr=[['Sumber realisasi margin','Per '+m.end],['Tanggal','Nomor akad','Kelompok akad','ID angsuran','Margin diterima','ID jurnal sumber'],...marginRealization(m).lines];
+ for(const [name,data]of [['Pergerakan Ekuitas',er],['Realisasi Margin',rr],['Sumber Realisasi',mr]]){
+  const sh=XLSX.utils.aoa_to_sheet(data);sh['!cols']=name==='Sumber Realisasi'?[{wch:14},{wch:26},{wch:24},{wch:15},{wch:22},{wch:18}]:[{wch:78},{wch:30}];
+  for(const cell of Object.values(sh))if(cell&&typeof cell.v==='number')cell.z='#,##0;(#,##0);"-"';
+  XLSX.utils.book_append_sheet(wb,sh,name);
+ }
 }
 XLSX.writeFile(wb,`UBNB_${kind}_${m.end}.xlsx`);}
 function setReportCutoff(v){
@@ -248,7 +341,7 @@ style.textContent+='.bmt-method-note{font-size:12px;line-height:1.5}.bmt-method-
 document.getElementById('page-kas').after(page);
 const nav=document.createElement('div');nav.className='nav-item';nav.innerHTML='<span class="nav-icon">✓</span>Rekonsiliasi Kas';nav.onclick=()=>showPage('rekonsiliasi',nav);document.querySelector('[onclick="showPage(\'kas\',this)"]').after(nav);
 PAGE_TITLES.rekonsiliasi={title:'Rekonsiliasi Kas',sub:'Saldo aktual dan bukti · '+version};
-window.FinanceAudit={filter:v=>{evidenceFilter=v;renderRecon();},newEvidence:()=>{reset();document.getElementById("recon-kind").value="bukti";document.getElementById("recon-form").open=true;document.getElementById("recon-label").scrollIntoView({block:"center"});},ledger,money,load:loadRecon,edit,reset,save,match:id=>link(id),unlink:id=>link(id,true),export:exportRecon,setCutoff:setReportCutoff,getCutoff:()=>cutoff,useDate:()=>{setReportCutoff(reconDate());renderRecon();},version};
+window.FinanceAudit={filter:v=>{evidenceFilter=v;renderRecon();},newEvidence:()=>{reset();document.getElementById("recon-kind").value="bukti";document.getElementById("recon-form").open=true;document.getElementById("recon-label").scrollIntoView({block:"center"});},ledger,equityMovement,equityRows,marginRealization,realizationRows,money,load:loadRecon,edit,reset,save,match:id=>link(id),unlink:id=>link(id,true),export:exportRecon,setCutoff:setReportCutoff,getCutoff:()=>cutoff,useDate:()=>{setReportCutoff(reconDate());renderRecon();},version};
 PAGE_TITLES.neraca={title:'Neraca',sub:'Aset, kewajiban dan ekuitas · '+version};
 PAGE_TITLES.labarugi={title:'Laba Rugi',sub:'Per usaha dan akun · '+version};
 updateCutoffTitles();
