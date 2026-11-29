@@ -72,7 +72,13 @@ body{font-family:'Segoe UI',sans-serif;background:#f0f4f8;color:var(--text);font
   background:white;border-bottom:1px solid var(--gray3);
   display:flex;align-items:center;padding:0 16px;gap:12px;
   z-index:100;box-shadow:0 1px 4px rgba(0,0,0,.06);}
-.hamburger{display:none;background:none;border:none;font-size:22px;cursor:pointer;}
+.hamburger{display:inline-flex;align-items:center;justify-content:center;
+  min-width:40px;min-height:40px;background:none;border:none;font-size:22px;cursor:pointer;}
+@media(min-width:769px){
+  #app.desktop-sidebar-hidden .sidebar{transform:translateX(-100%);visibility:hidden;}
+  #app.desktop-sidebar-hidden .topbar{left:0;}
+  #app.desktop-sidebar-hidden .main-wrap{margin-left:0;}
+}
 .topbar-title{font-size:14px;font-weight:700;color:var(--hijau);}
 .topbar-subtitle{font-size:11px;color:var(--gray);margin-left:2px;}
 .topbar-right{margin-left:auto;display:flex;align-items:center;gap:8px;}
@@ -365,7 +371,7 @@ body{font-family:'Segoe UI',sans-serif;background:#f0f4f8;color:var(--text);font
 
   <!-- TOPBAR -->
   <div class="topbar">
-    <button class="hamburger" onclick="toggleSidebar()">☰</button>
+    <button class="hamburger" id="sidebar-toggle" type="button" onclick="toggleSidebar()" aria-controls="sidebar" aria-expanded="true" aria-label="Sembunyikan menu" title="Sembunyikan menu">☰</button>
     <div>
       <div class="topbar-title" id="topbar-title">Dashboard</div>
       <div class="topbar-subtitle" id="topbar-subtitle">Keuangan UBNB</div>
@@ -1108,14 +1114,53 @@ function showPage(name,el){
   if(name==='penyusutan')renderPenyusutan();
   if(name==='buku-besar'){populateBBSelect();renderBukuBesar();}
 }
+const financeSidebarMedia=window.matchMedia('(max-width:768px)');
+function syncSidebarState(){
+  const app=document.getElementById('app'),sidebar=document.getElementById('sidebar');
+  const overlay=document.getElementById('sb-overlay'),button=document.getElementById('sidebar-toggle');
+  const mobile=financeSidebarMedia.matches;
+  if(!mobile)sidebar.classList.remove('open');
+  const expanded=mobile?sidebar.classList.contains('open'):!app.classList.contains('desktop-sidebar-hidden');
+  overlay.classList.toggle('show',mobile&&expanded);
+  sidebar.inert=!expanded;
+  sidebar.setAttribute('aria-hidden',String(!expanded));
+  button.setAttribute('aria-expanded',String(expanded));
+  const label=expanded?'Sembunyikan menu':'Tampilkan menu';
+  button.setAttribute('aria-label',label);
+  button.title=label;
+}
 function toggleSidebar(){
-  document.getElementById('sidebar').classList.toggle('open');
-  document.getElementById('sb-overlay').classList.toggle('show');
+  const app=document.getElementById('app');
+  if(financeSidebarMedia.matches){
+    document.getElementById('sidebar').classList.toggle('open');
+  }else{
+    app.classList.toggle('desktop-sidebar-hidden');
+    try{localStorage.setItem('ubnb.finance.sidebarCollapsed',String(app.classList.contains('desktop-sidebar-hidden')));}catch(e){}
+  }
+  syncSidebarState();
 }
 function closeSidebar(){
-  document.getElementById('sidebar').classList.remove('open');
-  document.getElementById('sb-overlay').classList.remove('show');
+  const sidebar=document.getElementById('sidebar');
+  if(financeSidebarMedia.matches&&sidebar.contains(document.activeElement)){
+    document.getElementById('sidebar-toggle').focus();
+  }
+  sidebar.classList.remove('open');
+  syncSidebarState();
 }
+try{
+  if(localStorage.getItem('ubnb.finance.sidebarCollapsed')==='true'){
+    document.getElementById('app').classList.add('desktop-sidebar-hidden');
+  }
+}catch(e){}
+if(financeSidebarMedia.addEventListener){
+  financeSidebarMedia.addEventListener('change',closeSidebar);
+}else{
+  financeSidebarMedia.addListener(closeSidebar);
+}
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&financeSidebarMedia.matches)closeSidebar();
+});
+syncSidebarState();
 function openModal(id){document.getElementById(id).classList.add('show');}
 function closeModal(id){document.getElementById(id).classList.remove('show');}
 function toast(msg,err=false){
