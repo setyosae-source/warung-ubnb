@@ -63,7 +63,18 @@ function render(snapshot,JsPDF=root.jspdf?.jsPDF){
  doc.autoTable({startY:y,margin:{top:12,bottom:12,left:cardX+pad,right:cardX+pad},tableWidth:labelWidth+dd.length*dayWidth,theme:'grid',head:[['Tgl',...dd.map(d=>d.slice(8))],['Hari',...dd.map(d=>days[day(d)][0])]],body:[['KBM',...dd.map(d=>Object.hasOwn(attendance,d)?status(attendance[d]):'')]],styles:{fontSize:8,cellPadding:.7,halign:'center',lineWidth:.15,lineColor:[145,145,145],textColor:[20,20,20],overflow:'linebreak'},headStyles:{fillColor:[255,255,255],textColor:[20,20,20],fontStyle:'bold'},columnStyles:Object.fromEntries([[0,{cellWidth:labelWidth,halign:'left'}],...dd.map((d,i)=>[i+1,{cellWidth:dayWidth}])]),pageBreak:'avoid',didParseCell(h){if(h.column.index===0)return;const d=dd[h.column.index-1];if(h.section==='head'&&[0,6].includes(day(d)))h.cell.styles.fillColor=[225,229,235];if(h.section==='body'&&colors[h.cell.raw])h.cell.styles.fillColor=colors[h.cell.raw];}});
  y=doc.lastAutoTable.finalY+4;
  }
- if(noteLines.length){need(12);cardText(['Catatan anak'],9,true);cardText(noteLines,9);}
+ if(Array.isArray(child.teachers)){
+ need(12);cardText(['GURU PENGAJAR'],10,true);
+ const total=Number(child.teachingSessions)||0;
+ for(const t of child.teachers){const n=Number(t.sessions)||0;cardText(doc.splitTextToSize(String(t.name)+' : '+n+' kali'+(total?' ('+(100*n/total).toLocaleString('id-ID',{maximumFractionDigits:1})+'%)':''),cardW-2*pad),9);}
+ if(child.unknownTeacherSessions)cardText(['Guru tidak tercatat: '+child.unknownTeacherSessions+' sesi'],9);
+ cardText(['Total sesi dihadiri: '+total],9,true);
+ }else{cardText(['Data guru belum tersedia pada penerbitan ini.'],9);}
+ need(12);cardText(['MATERI PEMBELAJARAN'],10,true);
+ if(Array.isArray(child.materials)&&child.materials.length){
+ for(const m of child.materials){const label=(m.date?fmt(m.date)+' | ':'')+(m.kind||'Kelas')+(m.teacher?' | '+m.teacher:'');need(13);cardText(doc.splitTextToSize(label,cardW-2*pad),8,true);cardText(doc.splitTextToSize(String(m.text||''),cardW-2*pad),9);}
+ }else{cardText(['Belum ada materi tercatat.'],9);}
+ if(noteLines.length){need(12);cardText(['Catatan khusus guru'],10,true);cardText(noteLines,9);}
  closeCard(y+pad);y+=pad+7;
  }
  text('H = Hadir | I = Izin | S = Sakit | T / TK = Tanpa keterangan | Kosong = tidak ada kewajiban',8);
