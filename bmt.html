@@ -1871,9 +1871,9 @@ async function loadPemodal(){
 // KAS
 function isiKasDropdown(){
   const opts=aKas.filter(k=>Number(k.id)===1).map(k=>`<option value="1" selected>${k.nama} (${fmtRb(k.saldo)})</option>`).join('');
-  ['setor-kas','tarik-kas'].forEach(id=>{const el=document.getElementById(id);if(el)el.innerHTML=opts;});
+  
   const allowed=aKas.filter(k=>[1,5,16,17,18,19,20].includes(Number(k.id)));
-  for(const id of ['pay-kas','b-kas-id','b-kas-dp']){const el=document.getElementById(id);if(!el)continue;const prev=el.value;el.replaceChildren(new Option('— Pilih lokasi uang —',''),...allowed.map(k=>new Option(k.nama,k.id)));if(allowed.some(k=>String(k.id)===prev))el.value=prev;}
+  for(const id of ['pay-kas','b-kas-id','b-kas-dp','setor-kas','tarik-kas']){const el=document.getElementById(id);if(!el)continue;const prev=el.value;el.replaceChildren(new Option('— Pilih lokasi uang —',''),...allowed.map(k=>new Option(k.nama,k.id)));if(allowed.some(k=>String(k.id)===prev))el.value=prev;}
 }
 async function incrKas(kasId,jumlah,tipe='masuk'){
   if(!kasId)return;
@@ -2124,13 +2124,15 @@ async function renderProyeksiProfit(){
 async function bmtBiayaOperasional(btn){
  if(btn.disabled)return;
  const tanggal=prompt('Tanggal pembayaran (YYYY-MM-DD)',new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}));if(!tanggal)return;
- const kas='1';
+ const allowed=aKas.filter(k=>[1,5,16,17,18,19,20].includes(Number(k.id)));
+ const choice=prompt('Pilih nomor kas pembayaran aktual:\n'+allowed.map((k,i)=>(i+1)+'. '+k.nama).join('\n'));if(choice===null)return;
+ const selected=allowed[Number(choice)-1];if(!selected){toast('Kas tidak valid',true);return;}const kas=selected.id;
  const raw=prompt('Nominal biaya dalam rupiah, tanpa titik');if(raw===null)return;const nominal=Number(raw);if(!Number.isSafeInteger(nominal)||nominal<=0){toast('Nominal tidak valid',true);return;}
  const ket=prompt('Keterangan biaya operasional');if(!ket)return;
  const bukti=prompt('Nomor bukti / referensi pembayaran aktual');if(!bukti)return;
- if(!confirm('Catat biaya aktual '+rp(nominal)+' dari '+'Kas Utama'+'? Jurnal dan mutasi kas otomatis. Biaya ditanggung UBNB.'))return;
+ if(!confirm('Catat biaya aktual '+rp(nominal)+' dari '+selected.nama+'? Jurnal dan mutasi kas otomatis. Biaya ditanggung UBNB.'))return;
  btn.disabled=true;
- try{const {error}=await sb.rpc('bmt_biaya_operasional_v1',{p_request:crypto.randomUUID(),p_tanggal:tanggal,p_kas:Number(kas),p_nominal:nominal,p_keterangan:ket,p_bukti:bukti});if(error)throw error;toast('Biaya dan jurnal berhasil dicatat');await loadAll();renderDashboard();}catch(e){toast('Periksa hasil sebelum mengulang: '+e.message,true);}finally{btn.disabled=false;}
+ try{const payload={p_tanggal:tanggal,p_kas:Number(kas),p_nominal:nominal,p_keterangan:ket,p_bukti:bukti};const {error}=await sb.rpc('bmt_biaya_operasional_v1',{...payload,p_request:bmtRequest('biaya',payload)});if(error){bmtRequestError('biaya',error);throw error;}bmtPendingRequests.delete('biaya');toast('Biaya dan jurnal berhasil dicatat');await loadAll();renderDashboard();}catch(e){toast('Periksa hasil sebelum mengulang: '+e.message,true);}finally{btn.disabled=false;}
 }
 async function bmtTutupIjarah(btn){
  if(btn.disabled)return;
@@ -4324,6 +4326,9 @@ function setWadTrxMode(mode){document.getElementById('wad-form-setor').style.dis
 function hitungSetor(){const jml=parseFloat(document.getElementById('setor-jumlah').value)||0;const prev=document.getElementById('setor-preview');if(jml>0){prev.style.display='block';document.getElementById('setor-saldo-baru').textContent=rp((window._saldo_setor||0)+jml);}else prev.style.display='none';}
 function hitungTarik(){const jml=parseFloat(document.getElementById('tarik-jumlah').value)||0;const prev=document.getElementById('tarik-preview');const warn=document.getElementById('tarik-warning');if(jml>0){prev.style.display='block';const sisa=(window._saldo_tarik||0)-jml;document.getElementById('tarik-saldo-baru').textContent=rp(sisa);warn.style.display=sisa<0?'block':'none';}else prev.style.display='none';}
 let wadSaving=false;
+const bmtPendingRequests=new Map();
+function bmtRequest(key,payload){const f=JSON.stringify(payload),old=bmtPendingRequests.get(key);if(old&&old.f!==f)throw Error('Permintaan sebelumnya belum terkonfirmasi. Ulangi data yang sama atau periksa riwayat.');if(old)return old.token;const token=crypto.randomUUID();bmtPendingRequests.set(key,{f,token});return token;}
+function bmtRequestError(key,e){if(e?.code&&/^[0-9A-Z]{5}$/.test(e.code)&&!e.code.startsWith('PGRST'))bmtPendingRequests.delete(key);}
 async function wadSimpan(mode){
  if(wadSaving)return;
  const tabId=Number(document.getElementById(mode+'-tabungan-id').value);
@@ -4331,12 +4336,13 @@ async function wadSimpan(mode){
  const jumlah=Number(document.getElementById(mode+'-jumlah').value);
  const kas=Number(document.getElementById(mode+'-kas').value);
  const ket=document.getElementById(mode+'-ket').value.trim();
- if(!tabId||!tanggal||!Number.isSafeInteger(jumlah)||jumlah<=0||kas!==1){toast('Rekening, tanggal, nominal dan kas wajib valid',true);return;}
+ if(!tabId||!tanggal||!Number.isSafeInteger(jumlah)||jumlah<=0||![1,5,16,17,18,19,20].includes(kas)){toast('Rekening, tanggal, nominal dan kas wajib valid',true);return;}
  if(!confirm('Konfirmasi '+mode+' Wadiah '+rp(jumlah)+'? Kas dan jurnal otomatis.'))return;
  wadSaving=true;
  try{
- const {error}=await sb.rpc('bmt_wadiah_transaksi_v1',{p_request:crypto.randomUUID(),p_tab:tabId,p_tipe:mode,p_tanggal:tanggal,p_jumlah:jumlah,p_kas:kas,p_keterangan:ket||mode+' Wadiah'});
- if(error)throw error;
+ const payload={p_tab:tabId,p_tipe:mode,p_tanggal:tanggal,p_jumlah:jumlah,p_kas:kas,p_keterangan:ket||mode+' Wadiah'};
+ const {error}=await sb.rpc('bmt_wadiah_transaksi_v1',{...payload,p_request:bmtRequest('wadiah',payload)});
+ if(error){bmtRequestError('wadiah',error);throw error;}bmtPendingRequests.delete('wadiah');
  toast('Transaksi Wadiah berhasil');
  if(mode==='setor')resetSetor();else resetTarik();
  await loadWadiah();renderWadDash();filterRekening();await loadAll();renderDashboard();
