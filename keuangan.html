@@ -435,6 +435,7 @@ body{font-family:'Segoe UI',sans-serif;background:#f0f4f8;color:var(--text);font
         <div class="card-title">
           <h3>💳 Manajemen Kas</h3>
           <div class="btn-row">
+            <button class="btn primary" onclick="openModalMutasiKas()">+ Transaksi Kas Umum</button>
             <button class="btn secondary" onclick="recalcAllSaldo()">✓ Periksa Saldo</button>
             <button class="btn primary" onclick="openModalTransfer()">↔ Transfer</button>
             <button class="btn primary" onclick="openModalKas()">+ Kas Baru</button>
@@ -893,19 +894,20 @@ body{font-family:'Segoe UI',sans-serif;background:#f0f4f8;color:var(--text);font
 <!-- ══ MODAL: MUTASI KAS ═══════════════════════════════════ -->
 <div class="overlay" id="modal-mutasi-kas">
   <div class="modal">
-    <div class="modal-title"><h3>💰 Mutasi Kas</h3></div>
-    <input type="hidden" id="mutasi-kas-id"/>
+    <div class="modal-title"><h3>Transaksi Kas Umum</h3></div>
+    <div class="irow"><label>Kas</label><select id="mutasi-kas-id" onchange="updateMutasiUI()"></select></div>
     <div id="mutasi-kas-info" style="background:var(--hijau-light);border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:13px;"></div>
     <div class="irow">
       <label>Tipe Mutasi</label>
       <select id="mutasi-tipe" onchange="updateMutasiUI()">
-        <option value="masuk">➕ Masuk (Top Up)</option>
-        <option value="keluar">➖ Keluar (Pengeluaran)</option>
+        <option value="keluar">Pengeluaran</option>
+        <option value="masuk">Penerimaan</option>
       </select>
     </div>
     <div class="irow">
+      <label>Kategori</label><select id="mutasi-kategori"></select></div><div class="irow">
       <label>Jumlah (Rp)</label>
-      <input type="number" id="mutasi-jumlah" placeholder="0"/>
+      <input type="number" id="mutasi-jumlah" min="1" step="1" inputmode="numeric" placeholder="0" oninput="updateMutasiUI()"/>
     </div>
     <div class="irow">
       <label>Tanggal</label>
@@ -917,7 +919,7 @@ body{font-family:'Segoe UI',sans-serif;background:#f0f4f8;color:var(--text);font
     </div>
     <div class="modal-actions">
       <button class="btn secondary" onclick="closeModal('modal-mutasi-kas')">Batal</button>
-      <button class="btn primary" onclick="simpanMutasiKas()">💾 Simpan</button>
+      <button class="btn primary" onclick="simpanMutasiKas()">POST TRANSAKSI</button>
     </div>
   </div>
 </div>
@@ -3008,71 +3010,39 @@ async function simpanKasKu(){
   closeModal('modal-kas-ku');await refreshAll();toast(id?'Kas diperbarui':'Kas ditambahkan');
 }
 
+let kasUmumToken=null,kasUmumPending=null;
+const kasUmumKategori=[['6-110','Musyawarah'],['6-106','MPPS'],['6-101','Operasional Warung'],['6-103','Angkut & Transportasi'],['6-104','Perlengkapan'],['6-108','Tali Asih & Sosial'],['6-111','Operasional Laundry'],['6-112','Biaya Lain-lain'],['6-113','Admin Bank']];
+function updateMutasiUI(){
+ const type=document.getElementById('mutasi-tipe').value, sel=document.getElementById('mutasi-kategori'), prior=sel.value;
+ const opts=type==='masuk'?[['4-401','Pendapatan Lain-lain'],...kasUmumKategori.map(([c,n])=>[c,'Penggantian biaya '+n])]:kasUmumKategori;
+ if(sel.dataset.type!==type){sel.replaceChildren(new Option('— Pilih kategori —',''),...opts.map(([c,n])=>new Option(n,c)));sel.dataset.type=type;if(opts.some(([c])=>c===prior))sel.value=prior;}
+ const k=D.kas.find(x=>Number(x.id)===Number(document.getElementById('mutasi-kas-id').value)),v=Number(document.getElementById('mutasi-jumlah').value)||0;
+ document.getElementById('mutasi-kas-info').textContent=k?'Saldo: '+rp(Number(k.saldo))+' → '+rp(Number(k.saldo)+(type==='masuk'?v:-v)):'Pilih kas terlebih dahulu.';
+}
 function openModalMutasiKas(kasId){
-  const k=D.kas.find(x=>x.id===kasId);if(!k)return;
-  document.getElementById('mutasi-kas-id').value=kasId;
-  document.getElementById('mutasi-kas-info').innerHTML=
-    `<strong>${k.nama}</strong><br>Saldo saat ini: <span style="color:var(--hijau);font-weight:700;">${rp(k.saldo)}</span>`;
-  document.getElementById('mutasi-jumlah').value='';
-  document.getElementById('mutasi-ket').value='';
-  document.getElementById('mutasi-tipe').value='masuk';
-  document.getElementById('mutasi-tgl').value=new Date().toISOString().slice(0,10);
-  openModal('modal-mutasi-kas');
+ if(kasUmumPending){toast('Ada posting yang belum terkonfirmasi. Buka kembali transaksi sebelumnya dan ulangi POST dengan data sama.',true);openModal('modal-mutasi-kas');return;}
+ const sel=document.getElementById('mutasi-kas-id'), opts=D.kas.filter(k=>[1,9,11,14].includes(Number(k.id)));
+ sel.replaceChildren(new Option('— Pilih kas —',''),...opts.map(k=>new Option(k.nama, k.id)));
+ if(kasId&&!opts.some(k=>Number(k.id)===Number(kasId))){toast('Kas ini memakai transfer atau aplikasi operasional terkait.',true);return;}
+ sel.value=kasId||'1';document.getElementById('mutasi-jumlah').value='';document.getElementById('mutasi-ket').value='';
+ document.getElementById('mutasi-tipe').value='keluar';document.getElementById('mutasi-tgl').value=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Jakarta'});
+ document.getElementById('mutasi-kategori').dataset.type='';kasUmumToken=crypto.randomUUID();updateMutasiUI();document.getElementById('mutasi-kategori').value='';openModal('modal-mutasi-kas');
 }
-
 async function simpanMutasiKas(){
-  const button=document.querySelector('#modal-mutasi-kas button[onclick="simpanMutasiKas()"]');
-  if(button?.disabled)return;
-  if(button)button.disabled=true;
-  try{
-  const kasId=parseInt(document.getElementById('mutasi-kas-id').value);
-  if(kasId===5){toast('Transaksi operasional Kas BMT wajib dicatat melalui aplikasi BMT',true);return;}
-  const tipe=document.getElementById('mutasi-tipe').value;
-  const jumlah=parseFloat(document.getElementById('mutasi-jumlah').value)||0;
-  const ket=document.getElementById('mutasi-ket').value.trim()||(tipe==='masuk'?'Top Up':'Pengeluaran');
-  const tgl=document.getElementById('mutasi-tgl').value;
-  if(!jumlah){toast('Masukkan jumlah',true);return;}
-  const k=D.kas.find(x=>x.id===kasId);if(!k)return;
-  // Simpan mutasi
-  await kuPastikanTersimpan(sb.from('kas_mutasi').insert([{
-    kas_id:kasId,tipe,kategori:tipe,jumlah,keterangan:ket,
-    tanggal:tgl,operator:CU.username,
-    ref_type:'kas_manual'
-  }]));
-  // Update saldo
-  const saldoBaru=tipe==='masuk'?k.saldo+jumlah:k.saldo-jumlah;
-  await kuPastikanTersimpan(sb.from('kas').update({saldo:saldoBaru}).eq('id',kasId));
-  // Buat jurnal otomatis untuk mutasi manual
-  await buatJurnalMutasi(kasId,tipe,jumlah,ket,tgl);
-  closeModal('modal-mutasi-kas');await refreshAll();
-  toast(tipe==='masuk'?`Rp ${jumlah.toLocaleString('id-ID')} masuk ke ${k.nama}`:`Rp ${jumlah.toLocaleString('id-ID')} keluar dari ${k.nama}`);
-  }catch(error){
-    toast("Proses kas belum selesai: "+error.message+". Muat ulang dan periksa mutasi serta jurnal sebelum mengulang.",true);
-  }finally{if(button)button.disabled=false;}
+ const btn=document.querySelector('#modal-mutasi-kas button[onclick="simpanMutasiKas()"]');if(btn.disabled)return;
+ const v=id=>document.getElementById(id).value;
+ const payload={p_token:kasUmumToken,p_kas:Number(v('mutasi-kas-id')),p_tipe:v('mutasi-tipe'),p_kode:v('mutasi-kategori'),p_jumlah:Number(v('mutasi-jumlah')),p_tanggal:v('mutasi-tgl'),p_ket:v('mutasi-ket').trim()};
+ if(!payload.p_kas||!payload.p_kode||!payload.p_tanggal||!payload.p_ket||!Number.isFinite(payload.p_jumlah)||payload.p_jumlah<=0){toast('Lengkapi kas, kategori, tanggal, nominal dan keterangan.',true);return;}
+ if(kasUmumPending&&JSON.stringify(payload)!==kasUmumPending){toast('Data posting sebelumnya belum terkonfirmasi. Gunakan data yang sama atau muat ulang dan periksa jurnal.',true);return;}
+ btn.disabled=true;kasUmumPending=JSON.stringify(payload);
+ try{
+ const {data,error}=await sb.rpc('ku_post_kas_umum_v1',payload);
+ if(error){if(error.code&&error.code!=='PGRST000'&&error.code!=='PGRST001'&&error.code!=='PGRST002'&&error.code!=='PGRST003')kasUmumPending=null;throw error;}
+ if(!data?.id)throw Error('Hasil posting belum terkonfirmasi.');
+ kasUmumPending=null;kasUmumToken=null;closeModal('modal-mutasi-kas');toast('Berhasil POST '+data.no_jurnal);
+ try{await refreshAll();}catch(e){toast('Posting berhasil; muat ulang untuk melihat saldo.',true);}
+ }catch(e){toast('Posting: '+e.message,true);}finally{btn.disabled=false;}
 }
-
-async function buatJurnalMutasi(kasId,tipe,jumlah,ket,tgl){
-  const kode=getFnKodeCOA(kasId);
-  const{data:coa}=await sb.from('coa').select('id,nama').eq('kode',kode).single();
-  if(!coa)throw new Error('Akun COA kas belum tersedia');
-  // Cari akun lawan — biaya lain-lain atau pendapatan lain
-  const lawanKode=tipe==='masuk'?'4-401':'6-101';
-  const{data:lawanCoa}=await sb.from('coa').select('id,nama').eq('kode',lawanKode).single();
-  if(!lawanCoa)throw new Error('Akun lawan jurnal belum tersedia');
-  await simpanJurnalAtomik({tanggal:tgl,
-    keterangan:(tipe==='masuk'?'Penerimaan':'Pengeluaran')+' Kas - '+ket,
-    referensi:`KAS-${kasId}-${Date.now()}`,
-    total_debit:jumlah,total_kredit:jumlah,status:'posted',operator:CU.username
-  },[
-    {coa_id:tipe==='masuk'?coa.id:lawanCoa.id,
-     kode_akun:tipe==='masuk'?kode:lawanKode,
-     nama_akun:tipe==='masuk'?coa.nama:lawanCoa.nama,debit:jumlah,kredit:0},
-    {coa_id:tipe==='masuk'?lawanCoa.id:coa.id,
-     kode_akun:tipe==='masuk'?lawanKode:kode,
-     nama_akun:tipe==='masuk'?lawanCoa.nama:coa.nama,debit:0,kredit:jumlah}
-  ]);
-}
-
 function openModalTransfer(){
   document.getElementById('transfer-dari').value='';
   document.getElementById('transfer-ke').value='';
