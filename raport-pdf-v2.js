@@ -38,11 +38,35 @@ function render(snapshot,JsPDF=root.jspdf?.jsPDF){
  table({head:heads,body,showHead:'everyPage',styles:{fontSize:8,cellPadding:.9,halign:'center',valign:'middle',lineWidth:.15,lineColor:[145,145,145],textColor:[20,20,20],overflow:'linebreak'},columnStyles:Object.fromEntries([[0,{cellWidth:nameWidth,halign:'left'}],...events.map((e,i)=>[i+1,{cellWidth:eventWidth}]),...widths.map((w,i)=>[events.length+1+i,{cellWidth:w}])]),didParseCell(h){const c=h.column.index;if(c===0)h.cell.styles.halign='left';if(h.section==='head'&&c>0&&c<=events.length&&[0,6].includes(day(events[c-1].date)))h.cell.styles.fillColor=[225,229,235];if(h.section==='body'){if(c>events.length){h.cell.styles.fillColor=[240,240,240];h.cell.styles.fontStyle='bold';}else if(c>0){const v=h.cell.raw==='TK'?'T':h.cell.raw;if(colors[v])h.cell.styles.fillColor=colors[v];}}}});
  }
  }
- text((sym?'':'B. ')+'PERFORMA KEHADIRAN ANAK',11,true);
- for(const child of snapshot.children||[]){space(32);text(child.name+' - '+child.className,10,true);const attendance=child.attendance||{};for(const m of [...new Set(ds.map(d=>d.slice(0,7)))]){const dd=ds.filter(d=>d.startsWith(m));space(28);text(month(m),9,true);const width=(W-2*M-18)/dd.length;table({head:[['Tgl',...dd.map(d=>d.slice(8))],['Hari',...dd.map(d=>days[day(d)][0])]],body:[['KBM',...dd.map(d=>Object.hasOwn(attendance,d)?status(attendance[d]):'')]],styles:{fontSize:8,cellPadding:.8,halign:'center',lineWidth:.15,lineColor:[145,145,145],textColor:[20,20,20]},columnStyles:Object.fromEntries([[0,{cellWidth:18,halign:'left'}],...dd.map((d,i)=>[i+1,{cellWidth:width}])]),didParseCell(h){if(h.column.index===0)return;const d=dd[h.column.index-1];if(h.section==='head'&&[0,6].includes(day(d)))h.cell.styles.fillColor=[225,229,235];if(h.section==='body'&&colors[h.cell.raw])h.cell.styles.fillColor=colors[h.cell.raw];}});}
- const c=counts(ds.filter(d=>Object.hasOwn(attendance,d)).map(d=>status(attendance[d])));text('Wajib: '+c.n+'    H: '+c.H+'    I: '+c.I+'    S: '+c.S+'    T: '+c.T+'    Kehadiran: '+c.pct,10,true);}
- text('H = Hadir | I = Izin | S = Sakit | T / TK = Tanpa keterangan | Kosong = tidak ada kelas wajib',8);
- const noted=(snapshot.children||[]).filter(c=>(c.notes||[]).length);if(noted.length){text((sym?'':'C. ')+'CATATAN ANAK',11,true);for(const c of noted){text(c.name,10,true);for(const n of c.notes)text((n.date?fmt(n.date)+' - ':'')+(n.text||n),9);}}
+ if(!sym)y+=8;
+ space(22);text((sym?'':'B. ')+'PERFORMA KEHADIRAN ANAK',11,true);
+ const cardX=M,cardW=W-2*M,pad=3,labelWidth=18;
+ const dayWidth=(cardW-2*pad-labelWidth)/31;
+ const groups=[...new Set(ds.map(d=>d.slice(0,7)))].map(m=>({m,dd:ds.filter(d=>d.startsWith(m))}));
+ for(const child of snapshot.children||[]){
+ const attendance=child.attendance||{},c=counts(ds.filter(d=>Object.hasOwn(attendance,d)).map(d=>status(attendance[d])));
+ const notes=(child.notes||[]).map(n=>(n.date?fmt(n.date)+' - ':'')+(n.text||n));
+ const heading=String(child.name||'')+' - '+String(child.className||'');
+ doc.setFont('helvetica','bold');doc.setFontSize(10);const headingLines=doc.splitTextToSize(heading,cardW-2*pad);
+ doc.setFont('helvetica','normal');doc.setFontSize(9);const noteLines=notes.flatMap(n=>doc.splitTextToSize(n,cardW-2*pad));
+ const estimated=pad*2+headingLines.length*4.4+9+groups.length*26+(noteLines.length?8+noteLines.length*4:0)+5;
+ if(estimated<=180&&y+estimated>192){doc.addPage();y=12;}else space(32);
+ let top=y,cardPage=doc.internal.getCurrentPageInfo().pageNumber;y+=pad+4;
+ function closeCard(bottom){doc.setDrawColor(180,190,184);doc.setLineWidth(.2);doc.roundedRect(cardX,top,cardW,Math.max(8,bottom-top),1.5,1.5,'S');}
+ function nextCardPage(){closeCard(Math.min(y+pad,196));doc.addPage();cardPage=doc.internal.getCurrentPageInfo().pageNumber;top=12;y=top+pad+4;doc.setFont('helvetica','bold');doc.setFontSize(9);doc.text(heading+' (lanjutan)',cardX+pad,y,{maxWidth:cardW-2*pad});y+=6;}
+ function need(n){if(y+n+pad>192)nextCardPage();}
+ function cardText(lines,size=9,bold=false){doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(size);for(const line of lines){need(size*.42+1);doc.text(String(line),cardX+pad,y);y+=size*.42+1;}}
+ cardText(headingLines,10,true);
+ cardText(['Wajib: '+c.n+'     H: '+c.H+'     I: '+c.I+'     S: '+c.S+'     T: '+c.T+'     Kehadiran: '+c.pct],10,true);y+=2;
+ for(const {m,dd} of groups){
+ need(26);cardText([month(m)],9,true);
+ doc.autoTable({startY:y,margin:{top:12,bottom:12,left:cardX+pad,right:cardX+pad},tableWidth:labelWidth+dd.length*dayWidth,theme:'grid',head:[['Tgl',...dd.map(d=>d.slice(8))],['Hari',...dd.map(d=>days[day(d)][0])]],body:[['KBM',...dd.map(d=>Object.hasOwn(attendance,d)?status(attendance[d]):'')]],styles:{fontSize:8,cellPadding:.7,halign:'center',lineWidth:.15,lineColor:[145,145,145],textColor:[20,20,20],overflow:'linebreak'},headStyles:{fillColor:[255,255,255],textColor:[20,20,20],fontStyle:'bold'},columnStyles:Object.fromEntries([[0,{cellWidth:labelWidth,halign:'left'}],...dd.map((d,i)=>[i+1,{cellWidth:dayWidth}])]),pageBreak:'avoid',didParseCell(h){if(h.column.index===0)return;const d=dd[h.column.index-1];if(h.section==='head'&&[0,6].includes(day(d)))h.cell.styles.fillColor=[225,229,235];if(h.section==='body'&&colors[h.cell.raw])h.cell.styles.fillColor=colors[h.cell.raw];}});
+ y=doc.lastAutoTable.finalY+4;
+ }
+ if(noteLines.length){need(12);cardText(['Catatan anak'],9,true);cardText(noteLines,9);}
+ closeCard(y+pad);y+=pad+7;
+ }
+ text('H = Hadir | I = Izin | S = Sakit | T / TK = Tanpa keterangan | Kosong = tidak ada kewajiban',8);
  const pages=doc.getNumberOfPages();for(let i=1;i<=pages;i++){doc.setPage(i);doc.setFontSize(8);doc.setFont('helvetica','normal');doc.text(i+' / '+pages,287,204,{align:'right'});}return doc;
 }
 root.UBNBRaportPDF=Object.freeze({render,counts,status,dates});
