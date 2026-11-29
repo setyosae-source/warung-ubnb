@@ -13,10 +13,10 @@ function dates(start,end){if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-
 function render(snapshot,JsPDF=root.jspdf?.jsPDF){
  if(!JsPDF)throw Error('Pustaka PDF belum tersedia');
  const {start,end,group,name,sym}=snapshot, ds=dates(start,end);
- const doc=new JsPDF({orientation:'landscape',unit:'mm',format:'a4'});
+ const doc=new JsPDF({orientation:'portrait',unit:'mm',format:'a4'});
  if(typeof doc.autoTable!=='function')throw Error('Pustaka tabel PDF belum tersedia');
- const W=297,M=10;let y=12;
- function space(n){if(y+n>192){doc.addPage();y=12;}}
+ const W=210,M=10;let y=12;
+ function space(n){if(y+n>275){doc.addPage();y=12;}}
  function text(t,size=10,bold=false){const lines=doc.splitTextToSize(String(t||''),W-2*M);space(lines.length*size*.42+2);doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(size);doc.text(lines,M,y);y+=lines.length*size*.42+2;}
  function table(opts){doc.autoTable({startY:y,margin:{top:12,bottom:12,left:M,right:M},theme:'grid',styles:{fontSize:9,cellPadding:1.2,lineColor:[145,145,145],lineWidth:.15,textColor:[20,20,20],overflow:'linebreak'},headStyles:{fillColor:[255,255,255],textColor:[20,20,20],fontStyle:'bold'},...opts});y=doc.lastAutoTable.finalY+5;}
  doc.setFontSize(15);doc.setFont('helvetica','bold');doc.text('REKAP KEHADIRAN',W/2,y,{align:'center'});y+=6;doc.setFontSize(10);doc.text('PPG DESA PERWIRA',W/2,y,{align:'center'});y+=6;
@@ -26,12 +26,12 @@ function render(snapshot,JsPDF=root.jspdf?.jsPDF){
  const eventKey=e=>String(e.id??(e.date+'|'+e.name));
  const all=[...new Map(parents.flatMap(p=>p.events.map(e=>[eventKey(e),e]))).values()].sort((a,b)=>a.date.localeCompare(b.date)||String(a.id??a.name).localeCompare(String(b.id??b.name),undefined,{numeric:true}));
  const short=e=>String(e.shortName||e.name||'Acara').replace(/Penyampaian HASDA Bulan .*/i,'HASDA').replace(/Sambung/gi,'Samb.').replace(/Kelompok/gi,'Klp.').replace(/Musyawarah/gi,'Musy.').replace(/Penerobosan/gi,'Trob.');
- const maxCols=12;
+ const maxCols=7;
  const chunks=all.length?Array.from({length:Math.ceil(all.length/maxCols)},(_,i)=>all.slice(i*maxCols,(i+1)*maxCols)):[[]];
  for(let idx=0;idx<chunks.length;idx++){
  const events=chunks[idx],last=idx===chunks.length-1,recapHeaders=['H','I','S','TK','%'];
- const widths=[10,10,10,11,17],nameWidth=47,available=W-2*M-nameWidth-widths.reduce((x,y)=>x+y,0),eventWidth=events.length?available/events.length:0;
- const heads=[['Tgl',...events.map(e=>fmt(e.date).slice(0,5)),...recapHeaders.map(x=>({content:x,rowSpan:3,styles:{valign:'middle',halign:'center',fillColor:[238,238,238]}}))],['Hari',...events.map(e=>days[day(e.date)])],['Acara',...events.map(short)]];
+ const widths=[8,8,8,9,14],nameWidth=40,available=W-2*M-nameWidth-widths.reduce((x,y)=>x+y,0),eventWidth=events.length?available/events.length:0;
+ const heads=[['Tgl',...events.map(e=>fmt(e.date).slice(0,5)),...recapHeaders.map(x=>({content:x,rowSpan:3,styles:{valign:'middle',halign:'center',fillColor:[238,238,238]}}))],['Hari',...events.map(e=>days[day(e.date)].slice(0,3))],['Acara',...events.map(short)]];
  const body=parents.map(p=>{const map=new Map(p.events.map(e=>[eventKey(e),status(e.status)])),c=counts(p.events.map(e=>status(e.status)));return [p.name,...events.map(e=>{const v=map.get(eventKey(e));return v==='T'?'TK':v||'';}),...(last?[c.H,c.I,c.S,c.T,c.pct]:['','','','',''])];});
  if(chunks.length>1)text('Bagian '+(idx+1)+'/'+chunks.length+(last?' — rekap seluruh periode':''),8);
  space(30);
@@ -41,8 +41,8 @@ function render(snapshot,JsPDF=root.jspdf?.jsPDF){
  if(!sym)y+=8;
  space(22);text((sym?'':'B. ')+'PERFORMA KEHADIRAN ANAK',11,true);
  const cardX=M,cardW=W-2*M,pad=3,labelWidth=18;
- const dayWidth=(cardW-2*pad-labelWidth)/31;
- const groups=[...new Set(ds.map(d=>d.slice(0,7)))].map(m=>({m,dd:ds.filter(d=>d.startsWith(m))}));
+ const dayWidth=(cardW-2*pad-labelWidth)/16;
+ const groups=[...new Set(ds.map(d=>d.slice(0,7)))].flatMap(m=>{const days=ds.filter(d=>d.startsWith(m));return Array.from({length:Math.ceil(days.length/16)},(_,i)=>({m,dd:days.slice(i*16,(i+1)*16)}));});
  for(const child of snapshot.children||[]){
  const attendance=child.attendance||{},c=counts(ds.filter(d=>Object.hasOwn(attendance,d)).map(d=>status(attendance[d])));
  const notes=(child.notes||[]).map(n=>(n.date?fmt(n.date)+' - ':'')+(n.text||n));
@@ -50,17 +50,17 @@ function render(snapshot,JsPDF=root.jspdf?.jsPDF){
  doc.setFont('helvetica','bold');doc.setFontSize(10);const headingLines=doc.splitTextToSize(heading,cardW-2*pad);
  doc.setFont('helvetica','normal');doc.setFontSize(9);const noteLines=notes.flatMap(n=>doc.splitTextToSize(n,cardW-2*pad));
  const estimated=pad*2+headingLines.length*4.4+9+groups.length*26+(noteLines.length?8+noteLines.length*4:0)+5;
- if(estimated<=180&&y+estimated>192){doc.addPage();y=12;}else space(32);
+ if(estimated<=260&&y+estimated>275){doc.addPage();y=12;}else space(32);
  let top=y,cardPage=doc.internal.getCurrentPageInfo().pageNumber;y+=pad+4;
  function closeCard(bottom){doc.setDrawColor(180,190,184);doc.setLineWidth(.2);doc.roundedRect(cardX,top,cardW,Math.max(8,bottom-top),1.5,1.5,'S');}
- function nextCardPage(){closeCard(Math.min(y+pad,196));doc.addPage();cardPage=doc.internal.getCurrentPageInfo().pageNumber;top=12;y=top+pad+4;doc.setFont('helvetica','bold');doc.setFontSize(9);doc.text(heading+' (lanjutan)',cardX+pad,y,{maxWidth:cardW-2*pad});y+=6;}
- function need(n){if(y+n+pad>192)nextCardPage();}
- function cardText(lines,size=9,bold=false){doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(size);for(const line of lines){need(size*.42+1);doc.text(String(line),cardX+pad,y);y+=size*.42+1;}}
+ function nextCardPage(){closeCard(Math.min(y+pad,279));doc.addPage();cardPage=doc.internal.getCurrentPageInfo().pageNumber;top=12;y=top+pad+4;doc.setFont('helvetica','bold');doc.setFontSize(9);doc.text(heading+' (lanjutan)',cardX+pad,y,{maxWidth:cardW-2*pad});y+=6;}
+ function need(n){if(y+n+pad>275)nextCardPage();}
+ function cardText(lines,size=10,bold=false){for(const line of lines){need(size*.42+1);doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(size);doc.text(String(line),cardX+pad,y);y+=size*.42+1;}}
  cardText(headingLines,10,true);
  cardText(['Wajib: '+c.n+'     H: '+c.H+'     I: '+c.I+'     S: '+c.S+'     T: '+c.T+'     Kehadiran: '+c.pct],10,true);y+=2;
  for(const {m,dd} of groups){
- need(26);cardText([month(m)],9,true);
- doc.autoTable({startY:y,margin:{top:12,bottom:12,left:cardX+pad,right:cardX+pad},tableWidth:labelWidth+dd.length*dayWidth,theme:'grid',head:[['Tgl',...dd.map(d=>d.slice(8))],['Hari',...dd.map(d=>days[day(d)][0])]],body:[['KBM',...dd.map(d=>Object.hasOwn(attendance,d)?status(attendance[d]):'')]],styles:{fontSize:8,cellPadding:.7,halign:'center',lineWidth:.15,lineColor:[145,145,145],textColor:[20,20,20],overflow:'linebreak'},headStyles:{fillColor:[255,255,255],textColor:[20,20,20],fontStyle:'bold'},columnStyles:Object.fromEntries([[0,{cellWidth:labelWidth,halign:'left'}],...dd.map((d,i)=>[i+1,{cellWidth:dayWidth}])]),pageBreak:'avoid',didParseCell(h){if(h.column.index===0)return;const d=dd[h.column.index-1];if(h.section==='head'&&[0,6].includes(day(d)))h.cell.styles.fillColor=[225,229,235];if(h.section==='body'&&colors[h.cell.raw])h.cell.styles.fillColor=colors[h.cell.raw];}});
+ need(26);cardText([month(m)+' | '+dd[0].slice(8)+'–'+dd[dd.length-1].slice(8)],10,true);
+ doc.autoTable({startY:y,margin:{top:12,bottom:12,left:cardX+pad,right:cardX+pad},tableWidth:labelWidth+dd.length*dayWidth,theme:'grid',head:[['Tgl',...dd.map(d=>d.slice(8))],['Hari',...dd.map(d=>days[day(d)][0])]],body:[['KBM',...dd.map(d=>Object.hasOwn(attendance,d)?status(attendance[d]):'')]],styles:{fontSize:9,cellPadding:.8,halign:'center',lineWidth:.15,lineColor:[145,145,145],textColor:[20,20,20],overflow:'linebreak'},headStyles:{fillColor:[255,255,255],textColor:[20,20,20],fontStyle:'bold'},columnStyles:Object.fromEntries([[0,{cellWidth:labelWidth,halign:'left'}],...dd.map((d,i)=>[i+1,{cellWidth:dayWidth}])]),pageBreak:'avoid',didParseCell(h){if(h.column.index===0)return;const d=dd[h.column.index-1];if(h.section==='head'&&[0,6].includes(day(d)))h.cell.styles.fillColor=[225,229,235];if(h.section==='body'&&colors[h.cell.raw])h.cell.styles.fillColor=colors[h.cell.raw];}});
  y=doc.lastAutoTable.finalY+4;
  }
  if(Array.isArray(child.teachers)){
@@ -72,13 +72,13 @@ function render(snapshot,JsPDF=root.jspdf?.jsPDF){
  }else{cardText(['Data guru belum tersedia pada penerbitan ini.'],9);}
  need(12);cardText(['MATERI PEMBELAJARAN'],10,true);
  if(Array.isArray(child.materials)&&child.materials.length){
- for(const m of child.materials){const label=(m.date?fmt(m.date)+' | ':'')+(m.kind||'Kelas')+(m.teacher?' | '+m.teacher:'');need(13);cardText(doc.splitTextToSize(label,cardW-2*pad),8,true);cardText(doc.splitTextToSize(String(m.text||''),cardW-2*pad),9);}
+ const grouped=new Map();for(const m of child.materials){const key=JSON.stringify([m.kind||'Kelas',String(m.text||'').trim(),m.teacher||'']);if(!grouped.has(key))grouped.set(key,{...m,dates:new Set()});if(m.date)grouped.get(key).dates.add(m.date);}for(const m of grouped.values()){const label=(m.kind||'Kelas')+(m.teacher?' | '+m.teacher:'');need(17);doc.setFontSize(9);cardText(doc.splitTextToSize(label,cardW-2*pad),9,true);doc.setFontSize(10);cardText(doc.splitTextToSize(String(m.text||''),cardW-2*pad),10);if(m.dates.size){doc.setFontSize(9);cardText(doc.splitTextToSize([...m.dates].sort().map(fmt).join(', '),cardW-2*pad),9);}}
  }else{cardText(['Belum ada materi tercatat.'],9);}
- if(noteLines.length){need(12);cardText(['Catatan khusus guru'],10,true);cardText(noteLines,9);}
+ if(noteLines.length){need(12);cardText(['Catatan khusus guru'],11,true);cardText(notes.flatMap(n=>{doc.setFontSize(10);return doc.splitTextToSize(n,cardW-2*pad);}),10);}
  closeCard(y+pad);y+=pad+7;
  }
  text('H = Hadir | I = Izin | S = Sakit | T / TK = Tanpa keterangan | Kosong = tidak ada kewajiban',8);
- const pages=doc.getNumberOfPages();for(let i=1;i<=pages;i++){doc.setPage(i);doc.setFontSize(8);doc.setFont('helvetica','normal');doc.text(i+' / '+pages,287,204,{align:'right'});}return doc;
+ const pages=doc.getNumberOfPages();for(let i=1;i<=pages;i++){doc.setPage(i);doc.setFontSize(8);doc.setFont('helvetica','normal');doc.text(i+' / '+pages,200,291,{align:'right'});}return doc;
 }
 function renderGroup(snapshot,JsPDF=root.jspdf?.jsPDF){
  if(!JsPDF)throw Error('Pustaka PDF belum tersedia');
