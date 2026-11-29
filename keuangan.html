@@ -895,8 +895,8 @@ body{font-family:'Segoe UI',sans-serif;background:#f0f4f8;color:var(--text);font
 <div class="overlay" id="modal-mutasi-kas">
   <div class="modal">
     <div class="modal-title"><h3>Transaksi Kas Umum</h3></div>
-    <div class="irow"><label>Kas</label><select id="mutasi-kas-id" onchange="updateMutasiUI()"></select></div>
-    <div id="mutasi-kas-info" style="background:var(--hijau-light);border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:13px;"></div>
+    <div class="irow"><label>Kas</label><select id="mutasi-kas-id" onchange="loadKasUmumLokasi();updateMutasiUI()"></select></div>
+    <div class="irow"><label>Lokasi uang aktual</label><select id="mutasi-lokasi"><option value="">Pilih lokasi</option></select></div><div id="mutasi-kas-info" style="background:var(--hijau-light);border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:13px;"></div>
     <div class="irow">
       <label>Tipe Mutasi</label>
       <select id="mutasi-tipe" onchange="updateMutasiUI()">
@@ -911,7 +911,7 @@ body{font-family:'Segoe UI',sans-serif;background:#f0f4f8;color:var(--text);font
     </div>
     <div class="irow">
       <label>Tanggal</label>
-      <input type="date" id="mutasi-tgl"/>
+      <input type="date" id="mutasi-tgl" onchange="loadKasUmumLokasi()"/>
     </div>
     <div class="irow">
       <label>Keterangan</label>
@@ -3012,6 +3012,18 @@ async function simpanKasKu(){
 
 let kasUmumToken=null,kasUmumPending=null;
 const kasUmumKategori=[['6-110','Musyawarah'],['6-106','MPPS'],['6-101','Operasional Warung'],['6-103','Angkut & Transportasi'],['6-104','Perlengkapan'],['6-108','Tali Asih & Sosial'],['6-111','Operasional Laundry'],['6-112','Biaya Lain-lain'],['6-113','Admin Bank']];
+let kasLokasiRequest=0;
+async function loadKasUmumLokasi(){
+ const seq=++kasLokasiRequest,el=document.getElementById('mutasi-lokasi'),kas=Number(document.getElementById('mutasi-kas-id').value),tgl=document.getElementById('mutasi-tgl').value,prev=el.value;
+ el.replaceChildren(new Option('Memuat lokasi…',''));el.disabled=true;
+ try{
+ const {data,error}=await sb.from('keuangan_rekonsiliasi').select('label,tanggal').eq('jenis','aktual').eq('diarsipkan',false).eq('kas_id',kas).lt('tanggal',tgl).order('tanggal',{ascending:false});
+ if(seq!==kasLokasiRequest)return;if(error)throw error;
+ const labels=[...new Set((data||[]).map(x=>x.label))];
+ el.replaceChildren(new Option('— Pilih lokasi —',''),...labels.map(x=>new Option(x,x)));if(labels.includes(prev))el.value=prev;else if(labels.length===1)el.value=labels[0];
+ if(!labels.length)toast('Lokasi kas belum memiliki posisi dasar sebelum tanggal transaksi.',true);
+ }catch(e){if(seq===kasLokasiRequest){el.replaceChildren(new Option('Gagal memuat lokasi',''));toast(e.message,true);}}finally{if(seq===kasLokasiRequest)el.disabled=false;}
+}
 function updateMutasiUI(){
  const type=document.getElementById('mutasi-tipe').value, sel=document.getElementById('mutasi-kategori'), prior=sel.value;
  const opts=type==='masuk'?[['4-401','Pendapatan Lain-lain'],...kasUmumKategori.map(([c,n])=>[c,'Penggantian biaya '+n])]:kasUmumKategori;
@@ -3026,17 +3038,17 @@ function openModalMutasiKas(kasId){
  if(kasId&&!opts.some(k=>Number(k.id)===Number(kasId))){toast('Kas ini memakai transfer atau aplikasi operasional terkait.',true);return;}
  sel.value=kasId||'1';document.getElementById('mutasi-jumlah').value='';document.getElementById('mutasi-ket').value='';
  document.getElementById('mutasi-tipe').value='keluar';document.getElementById('mutasi-tgl').value=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Jakarta'});
- document.getElementById('mutasi-kategori').dataset.type='';kasUmumToken=crypto.randomUUID();updateMutasiUI();document.getElementById('mutasi-kategori').value='';openModal('modal-mutasi-kas');
+ document.getElementById('mutasi-kategori').dataset.type='';kasUmumToken=crypto.randomUUID();updateMutasiUI();document.getElementById('mutasi-kategori').value='';openModal('modal-mutasi-kas');document.getElementById('mutasi-lokasi').replaceChildren(new Option('Pilih lokasi',''));loadKasUmumLokasi();
 }
 async function simpanMutasiKas(){
  const btn=document.querySelector('#modal-mutasi-kas button[onclick="simpanMutasiKas()"]');if(btn.disabled)return;
  const v=id=>document.getElementById(id).value;
- const payload={p_token:kasUmumToken,p_kas:Number(v('mutasi-kas-id')),p_tipe:v('mutasi-tipe'),p_kode:v('mutasi-kategori'),p_jumlah:Number(v('mutasi-jumlah')),p_tanggal:v('mutasi-tgl'),p_ket:v('mutasi-ket').trim()};
- if(!payload.p_kas||!payload.p_kode||!payload.p_tanggal||!payload.p_ket||!Number.isFinite(payload.p_jumlah)||payload.p_jumlah<=0){toast('Lengkapi kas, kategori, tanggal, nominal dan keterangan.',true);return;}
+ const payload={p_token:kasUmumToken,p_kas:Number(v('mutasi-kas-id')),p_tipe:v('mutasi-tipe'),p_kode:v('mutasi-kategori'),p_jumlah:Number(v('mutasi-jumlah')),p_tanggal:v('mutasi-tgl'),p_ket:v('mutasi-ket').trim(),p_lokasi:v('mutasi-lokasi')};
+ if(!payload.p_lokasi||!payload.p_kas||!payload.p_kode||!payload.p_tanggal||!payload.p_ket||!Number.isFinite(payload.p_jumlah)||payload.p_jumlah<=0){toast('Lengkapi kas, kategori, tanggal, nominal dan keterangan.',true);return;}
  if(kasUmumPending&&JSON.stringify(payload)!==kasUmumPending){toast('Data posting sebelumnya belum terkonfirmasi. Gunakan data yang sama atau muat ulang dan periksa jurnal.',true);return;}
  btn.disabled=true;kasUmumPending=JSON.stringify(payload);
  try{
- const {data,error}=await sb.rpc('ku_post_kas_umum_v1',payload);
+ const {data,error}=await sb.rpc('ku_post_kas_umum_v2',payload);
  if(error){if(error.code&&error.code!=='PGRST000'&&error.code!=='PGRST001'&&error.code!=='PGRST002'&&error.code!=='PGRST003')kasUmumPending=null;throw error;}
  if(!data?.id)throw Error('Hasil posting belum terkonfirmasi.');
  kasUmumPending=null;kasUmumToken=null;closeModal('modal-mutasi-kas');toast('Berhasil POST '+data.no_jurnal);
