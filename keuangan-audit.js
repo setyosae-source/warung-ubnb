@@ -374,7 +374,7 @@ style.textContent+="#page-neraca{font-size:14px}#page-neraca .card{padding:16px;
 style.textContent+='.cutoff-choices{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0 0 12px;font-size:12px;color:#64748b}.cutoff-choices button{font:inherit;padding:6px 11px;border:1px solid #dce6e1;border-radius:6px;background:white;color:#205e47;cursor:pointer}.cutoff-choices button.selected{background:#1b6b4d;color:white;border-color:#1b6b4d}';
 style.textContent+='.bmt-method-note{font-size:12px;line-height:1.5}.bmt-method-note p{margin:7px 0 0}@media print{.bmt-method-note{display:block!important;font-size:10px;break-inside:avoid}}';
 document.getElementById('page-kas').after(page);
-const nav=document.createElement('div');nav.className='nav-item';nav.innerHTML='<span class="nav-icon">✓</span>Rekonsiliasi Kas';nav.onclick=()=>showPage('rekonsiliasi',nav);document.querySelector('[onclick="showPage(\'kas\',this)"]').after(nav);
+if(!document.querySelector('[data-page="rekonsiliasi"]')){const nav=document.createElement('div');nav.className='nav-item';nav.innerHTML='<span class="nav-icon">✓</span>Rekonsiliasi Kas';nav.onclick=()=>showPage('rekonsiliasi',nav);document.querySelector('[onclick="showPage(\'kas\',this)"]').after(nav);}
 PAGE_TITLES.rekonsiliasi={title:'Rekonsiliasi Kas',sub:'Saldo aktual dan bukti · '+version};
 window.FinanceAudit={filter:v=>{evidenceFilter=v;renderRecon();},newEvidence:()=>{reset();document.getElementById("recon-kind").value="bukti";document.getElementById("recon-form").open=true;document.getElementById("recon-label").scrollIntoView({block:"center"});},ledger,equityMovement,equityRows,marginRealization,realizationRows,money,load:loadRecon,edit,reset,save,match:id=>link(id),unlink:id=>link(id,true),export:exportRecon,setCutoff:setReportCutoff,getCutoff:()=>cutoff,useDate:()=>{setReportCutoff(reconDate());renderRecon();},version};
 PAGE_TITLES.neraca={title:'Neraca',sub:'Aset, kewajiban dan ekuitas · '+version};
@@ -473,6 +473,7 @@ window.FinanceAudit.transferLocation=btn=>saveLocOperation('transfer',btn);
 window.FinanceAudit.returnQardh=btn=>saveLocOperation('return',btn);
 
 
+PAGE_TITLES.kas={title:'Posisi Kas',sub:'Saldo akun dan posisi uang aktual'};
 const prevNavR24=showPage;
 showPage=function(n,el){
  prevNavR24(n,el||document.querySelector('[data-page="'+n+'"]'));
