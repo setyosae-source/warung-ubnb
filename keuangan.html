@@ -1108,8 +1108,8 @@ function showPage(name,el){
   if(name==='kas'){
     window.scrollTo(0,0);
     document.querySelector('.main-wrap')?.scrollTo(0,0);
-    if(D.kas.length===0){refreshAll().then(()=>{renderKasKu();renderKasSummaryKu();});}
-    else{renderKasKu();renderKasSummaryKu();}
+    if(D.kas.length===0){refreshAll().then(()=>{renderKasKu();renderKasSummaryKu();if(document.getElementById('kas-filter-id')?.value)renderKasMutasi();});}
+    else{renderKasKu();renderKasSummaryKu();if(document.getElementById('kas-filter-id')?.value)renderKasMutasi();}
   }
   if(name==='penyusutan')renderPenyusutan();
   if(name==='buku-besar'){populateBBSelect();renderBukuBesar();}
@@ -2833,125 +2833,95 @@ function renderKasSummaryKu(){
 window._kasMutasiCache={kasId:null,rows:[]};
 window._kasMutasiSort={}; // {monthKey: {col:'tanggal'|'keterangan'|'masuk'|'keluar'|'id', dir:'asc'|'desc'}}
 
-async function renderKasMutasi(kasId){
-  // Bisa dipanggil dari tombol atau dari dropdown
-  const fEl=document.getElementById('kas-filter-id');
-  if(kasId){if(fEl)fEl.value=kasId;}
-  else{kasId=parseInt(fEl?.value);}
-  const el=document.getElementById('kas-mutasi-list');if(!el)return;
-  if(!kasId){el.innerHTML='<div class="empty"><div class="ei">💳</div>Pilih kas untuk lihat cashflow</div>';return;}
-
-  let data; try { data=await financeFetchAll(sb.from('kas_mutasi').select('*').eq('kas_id',kasId).order('tanggal',{ascending:true}).order('id',{ascending:true})); } catch(e) { el.textContent='Mutasi gagal dimuat: '+e.message; return; }
-  if(!data||!data.length){el.innerHTML='<div class="empty"><div class="ei">🔄</div>Belum ada mutasi</div>';return;}
-
-  // Hitung saldo running kronologis (sumber kebenaran saldo)
-  let saldo=0;
-  const enriched=data.map(m=>{
-    const masuk=m.tipe==='masuk';
-    const jml=parseFloat(m.jumlah)||0;
-    saldo+=masuk?jml:-jml;
-    return {...m, _masuk:masuk, _jml:jml, _saldoRunning:saldo};
-  });
-
-  // Reset state saat ganti kas
-  if(window._kasMutasiCache.kasId!==kasId){
-    window._kasMutasiSort={};
+// Cashflow uses the same opening and posted-ledger scope as the balance sheet.
+function kasCashflowModel(data, kasId, end){
+  const n=v=>Number(v)||0, start='2026-01-01';
+  const kas=data.kas.find(k=>Number(k.id)===Number(kasId));
+  if(!kas?.kode_coa)throw new Error('Kode akun kas belum ditetapkan.');
+  if(end<start)throw new Error('Cashflow laporan tersedia mulai 2026; gunakan riwayat mutasi untuk arsip sebelumnya.');
+  const heads=new Map(data.jurnal_umum.filter(j=>j.status==='posted'&&j.tanggal<=end&&(j.referensi==='NERACA-2025'||j.tanggal>=start)).map(j=>[Number(j.id),j]));
+  const entries=new Map(); let opening=0, expected=0;
+  for(const d of data.jurnal_detail){
+    const j=heads.get(Number(d.jurnal_id));if(!j||d.kode_akun!==kas.kode_coa)continue;
+    const value=n(d.debit)-n(d.kredit);expected+=value;
+    if(j.referensi==='NERACA-2025'){opening+=value;continue;}
+    if(!entries.has(Number(j.id)))entries.set(Number(j.id),{...j,net:0});
+    entries.get(Number(j.id)).net+=value;
   }
-  window._kasMutasiCache={kasId, rows:enriched};
+  const parent=new Map([...entries.keys()].map(id=>[id,id]));
+  const root=id=>{while(parent.get(id)!==id)id=parent.get(id);return id;};
+  // Pair only explicitly identified sources on the same transaction date.
+  // Corrections on another date remain visible on their own date.
+  const join=(a,b)=>{if(entries.has(a)&&entries.has(b)&&entries.get(a).tanggal===entries.get(b).tanggal)parent.set(root(a),root(b));};
+  const refs=new Map([...entries.values()].map(j=>[j.referensi,Number(j.id)]));
+  const akadRoots=new Map();
+  for(const j of entries.values()){
+    const id=Number(j.id),ref=String(j.referensi||'');
+    let m=ref.match(/^(?:AUD-(?:BMT|MP|WRG|MPPS|MPPS-VOUCHER)-REV-|FIN-BUK-REV-|FIN-PPOB-DUP-|AUD2-PPOB-DUP-SETTLE-|AUD2-SVC-CANCEL-|FIN-PPOB-REV-STALE-RECEIPT-)(\d+)$/);
+    if(m)join(id,Number(m[1]));
+    m=ref.match(/^(?:AKAD-|AUD-BMT-(?:KOREKSI-|MARGIN-|DP-|BELI-)|AUD-IJ-ASSET-|AUTO-BMT-(?:MARGIN-|DP-))(\d+)$/)||ref.match(/^AUD-BMT-(\d+)-PENCAIRAN$/);
+    if(m){const key=m[1]+'|'+j.tanggal;if(akadRoots.has(key))join(id,akadRoots.get(key));else akadRoots.set(key,id);}
+    if(ref==='FIN-RA-REVERSE-ALLOCATION-22')join(id,22);
+    if(ref==='FIN-MUSY-631-CORRECT-85000')join(id,631);
+    if(ref==='FIN-MPPS-BRONAT-DUP-1-3665')join(id,1);
+    if(ref==='FIN-MUSY-GUBUKAN-203-2200000')join(id,203);
+    if(ref==='FIN-MUSY-GUBUKAN-RESTORE-2220000')join(id,5408);
+    if(ref==='AUD-BMT-POOL-PENDING-984-REV'&&refs.has('AUD-BMT-POOL-PENDING-984'))join(id,refs.get('AUD-BMT-POOL-PENDING-984'));
+  }
+  const groups=new Map();
+  for(const j of entries.values()){const key=root(Number(j.id));if(!groups.has(key))groups.set(key,[]);groups.get(key).push(j);}
+  let balance=opening;
+  const rows=[...groups.values()].map(js=>{
+    js.sort((a,b)=>Number(a.id)-Number(b.id));const j=js[0],net=js.reduce((s,j)=>s+j.net,0);
+    return {id:Number(j.id),tanggal:j.tanggal,keterangan:j.keterangan,created_at:j.created_at,_sources:js,_masuk:net>=0,_jml:Math.abs(net),_net:net};
+  }).sort((a,b)=>a.tanggal.localeCompare(b.tanggal)||a.id-b.id).map(m=>{balance+=m._net;return {...m,_saldoRunning:balance};});
+  if(Math.abs(balance-expected)>0.01)throw new Error('Perhitungan cashflow tidak cocok dengan jurnal; laporan dihentikan.');
+  return {rows,opening,ending:balance,expected,end,kas};
+}
 
-  renderKasMutasiUI();
+async function renderKasMutasi(kasId){
+  const select=document.getElementById('kas-filter-id'),el=document.getElementById('kas-mutasi-list');if(!el)return;
+  if(kasId){if(select)select.value=kasId;}else kasId=Number(select?.value);
+  if(!kasId){el.innerHTML='<div class="empty">Pilih kas untuk lihat cashflow</div>';return;}
+  const request=(window._kasCashflowRequest||0)+1;window._kasCashflowRequest=request;
+  const mode=document.getElementById('kas-cashflow-source')?.value||'ledger';
+  const end=window.FinanceAudit?.getCutoff?.()||document.getElementById('kas-cashflow-date')?.value||new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta'}).format(new Date());
+  el.textContent='Memuat cashflow...';
+  try{
+    let model;
+    if(mode==='archive'){
+      const records=await financeFetchAll(sb.from('kas_mutasi').select('*').eq('kas_id',kasId).order('tanggal',{ascending:true}).order('id',{ascending:true}));
+      model={rows:records.filter(m=>!m.tanggal||m.tanggal<=end).map(m=>({...m,_masuk:m.tipe==='masuk',_jml:Number(m.jumlah)||0,_saldoRunning:null})),end,opening:null,ending:null};
+    }else model=kasCashflowModel(D,kasId,end);
+    if(window._kasCashflowRequest!==request)return;
+    if(window._kasMutasiCache.kasId!==kasId)window._kasMutasiSort={};
+    window._kasMutasiCache={kasId,mode,...model};renderKasMutasiUI();
+  }catch(e){if(window._kasCashflowRequest===request)el.textContent='Cashflow gagal dimuat: '+e.message;}
 }
 
 function renderKasMutasiUI(){
   const el=document.getElementById('kas-mutasi-list');if(!el)return;
-  const enriched=window._kasMutasiCache.rows;
-  if(!enriched||!enriched.length){el.innerHTML='<div class="empty"><div class="ei">🔄</div>Belum ada mutasi</div>';return;}
-
-  // Group by bulan (YYYY-MM dari kolom tanggal)
-  const groups={}; // {YYYY-MM: {label, rows[], totalMasuk, totalKeluar, saldoAkhir}}
-  const NAMA_BULAN=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
-  enriched.forEach(m=>{
-    const tgl=m.tanggal||'1970-01-01';
-    const ym=tgl.slice(0,7); // YYYY-MM
-    if(!groups[ym]){
-      const[y,mo]=ym.split('-');
-      groups[ym]={key:ym,label:`${NAMA_BULAN[parseInt(mo)-1]} ${y}`,rows:[],totalMasuk:0,totalKeluar:0,saldoAkhir:0};
-    }
-    groups[ym].rows.push(m);
-    if(m._masuk)groups[ym].totalMasuk+=m._jml;
-    else groups[ym].totalKeluar+=m._jml;
-    groups[ym].saldoAkhir=m._saldoRunning; // overwrite, akan jadi nilai terakhir kronologis
-  });
-
-  // Urut grup: bulan terbaru di atas
-  const groupKeys=Object.keys(groups).sort((a,b)=>b.localeCompare(a));
-
-  const html=groupKeys.map(k=>{
-    const g=groups[k];
-    const sort=window._kasMutasiSort[k]||{col:'tanggal',dir:'asc'};
-    // Sort rows per bulan (default kronologis asc)
-    const sortedRows=[...g.rows].sort((a,b)=>{
-      let av,bv;
-      if(sort.col==='tanggal'){av=(a.tanggal||'')+' '+(a.created_at||'');bv=(b.tanggal||'')+' '+(b.created_at||'');}
-      else if(sort.col==='keterangan'){av=(a.keterangan||'').toLowerCase();bv=(b.keterangan||'').toLowerCase();}
-      else if(sort.col==='masuk'){av=a._masuk?a._jml:0;bv=b._masuk?b._jml:0;}
-      else if(sort.col==='keluar'){av=!a._masuk?a._jml:0;bv=!b._masuk?b._jml:0;}
-      else if(sort.col==='id'){av=a.id;bv=b.id;}
-      else{av=0;bv=0;}
-      if(av<bv)return sort.dir==='asc'?-1:1;
-      if(av>bv)return sort.dir==='asc'?1:-1;
-      return 0;
-    });
-
-    const arrow=(col)=>sort.col===col?(sort.dir==='asc'?' ▲':' ▼'):'';
-    const rowsHtml=sortedRows.map(m=>{
-      const tgl=m.tanggal?new Date(m.tanggal+'T00:00:00').toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric'}):'—';
-      const sR=m._saldoRunning;
-      return `<tr>
-        <td style="font-family:monospace;color:#888;font-size:11px;">#${m.id}</td>
-        <td>${tgl}</td>
-        <td>${m.keterangan||'-'}${(()=>{
-          if(!m.ref_type) return '';
-          // Mapping label badge per ref_type
-          const labelMap={ppob:'PPOB',laundry:'Laundry',service:'Service',bmt_akad:'Akad BMT',bmt_angsuran:'Angsuran BMT',wadiah_mutasi:'Wadiah',modal_bagi_hasil:'Bagi Hasil',transfer:'Transfer',kas_koreksi:'Koreksi',kas_saldo_awal:'Saldo Awal',kas_manual:'Manual'};
-          const lbl=labelMap[m.ref_type]||m.ref_type;
-          const idText=m.ref_id?` #${m.ref_id}`:(m.ref_pair_id?` ↔`:'');
-          return ` <span style="display:inline-block;font-size:10px;font-weight:600;color:#475569;background:#e2e8f0;padding:1px 6px;border-radius:8px;margin-left:6px;font-family:monospace;vertical-align:middle;">${lbl}${idText}</span>`;
-        })()}</td>
-        <td style="color:var(--hijau);font-family:monospace;text-align:right;">${m._masuk?rp(m._jml):'—'}</td>
-        <td style="color:var(--red);font-family:monospace;text-align:right;">${!m._masuk?rp(m._jml):'—'}</td>
-        <td style="font-family:monospace;text-align:right;font-weight:700;color:${sR>=0?'var(--hijau)':'var(--red)'};">${rp(sR)}</td>
-      </tr>`;
+  const cache=window._kasMutasiCache,{rows=[],mode='ledger',end,opening,ending}=cache;
+  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const archive=mode==='archive',months=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+  const controls=`<div class="filter-bar no-print"><label>Sumber <select id="kas-cashflow-source" onchange="renderKasMutasi()"><option value="ledger" ${!archive?'selected':''}>Cashflow sesuai neraca</option><option value="archive" ${archive?'selected':''}>Arsip mutasi asli</option></select></label><label>Sampai tanggal <input id="kas-cashflow-date" type="date" value="${esc(end)}" onchange="if(window.FinanceAudit)FinanceAudit.setCutoff(this.value);renderKasMutasi()"></label></div>`;
+  const notice=archive?'<p style="font-size:12px;margin:8px 0 14px;color:#64748b;">Arsip mutasi asli, termasuk data migrasi sebelum 2026. Jumlah arsip bukan saldo kas; saldo laporan tersedia pada pilihan Cashflow sesuai neraca.</p>':`<div style="font-size:12px;line-height:1.6;margin:8px 0 14px;"><strong>Saldo awal 1 Januari 2026: ${rp(opening)} · Saldo buku per ${esc(end)}: ${rp(ending)}</strong><br>Dasar: neraca akhir 2025 + jurnal posted sejak 2026. Koreksi yang memiliki sumber jelas pada tanggal sama dihitung bersih; sumber jurnal tetap dapat dibuka. Saldo buku belum merupakan konfirmasi uang fisik.</div>`;
+  const groups={};
+  for(const m of rows){const key=(m.tanggal||'0000-00-00').slice(0,7);if(!groups[key])groups[key]={rows:[],masuk:0,keluar:0,saldo:null};const g=groups[key];g.rows.push(m);g[m._masuk?'masuk':'keluar']+=m._jml;g.saldo=m._saldoRunning;}
+  const body=Object.keys(groups).sort((a,b)=>b.localeCompare(a)).map(key=>{
+    const g=groups[key],sort=window._kasMutasiSort[key]||{col:'tanggal',dir:'asc'};
+    const value=(m,col)=>col==='masuk'?(m._masuk?m._jml:0):col==='keluar'?(!m._masuk?m._jml:0):col==='id'?Number(m.id):String(m[col]||'');
+    const sorted=[...g.rows].sort((a,b)=>{const av=value(a,sort.col),bv=value(b,sort.col);return (av<bv?-1:av>bv?1:Number(a.id)-Number(b.id))*(sort.dir==='asc'?1:-1);});
+    const html=sorted.map(m=>{
+      const sources=m._sources?`<details style="font-size:11px;margin-top:3px;"><summary>Sumber jurnal (${m._sources.length})${m._sources.length>1?' · nilai bersih':''}</summary>${m._sources.map(j=>`<div>${esc(j.no_jurnal)} · #${j.id} · ${esc(j.referensi)}<br>${esc(j.keterangan)} · Dampak kas ${rp(j.net)}</div>`).join('')}</details>`:'';
+      return `<tr><td>#${m.id}</td><td style="white-space:nowrap;">${esc(m.tanggal||'—')}</td><td style="white-space:normal;letter-spacing:normal;font-family:inherit;">${esc(m.keterangan||'—')}${sources}${m.ref_type?`<small> · ${esc(m.ref_type)}${m.ref_id?' #'+esc(m.ref_id):''}</small>`:''}</td><td class="rp" style="color:var(--hijau);">${m._masuk?rp(m._jml):'—'}</td><td class="rp" style="color:var(--red);">${!m._masuk?rp(m._jml):'—'}</td>${archive?'':`<td class="rp">${rp(m._saldoRunning)}</td>`}</tr>`;
     }).join('');
-
-    // Header bulan: nama + jumlah trx + masuk + keluar + saldo akhir
-    const headerColor=g.saldoAkhir>=0?'var(--hijau)':'var(--red)';
-    return `<div class="kas-month-grp" data-key="${k}" style="margin-bottom:8px;border:1px solid var(--border,#e5e7eb);border-radius:8px;overflow:hidden;">
-      <div onclick="toggleKasMonth('${k}')" style="cursor:pointer;padding:10px 12px;background:#f8fafc;display:flex;flex-wrap:wrap;align-items:center;gap:12px;user-select:none;">
-        <span class="kas-month-arrow" style="font-size:12px;display:inline-block;width:14px;transition:transform 0.15s;">▶</span>
-        <strong style="flex:0 0 auto;">${g.label}</strong>
-        <span style="font-size:11px;color:#666;background:#e5e7eb;padding:2px 8px;border-radius:10px;">${g.rows.length} trx</span>
-        <span style="margin-left:auto;display:flex;gap:14px;flex-wrap:wrap;font-family:monospace;font-size:12px;">
-          <span>Masuk: <span style="color:var(--hijau);font-weight:700;">${rp(g.totalMasuk)}</span></span>
-          <span>Keluar: <span style="color:var(--red);font-weight:700;">${rp(g.totalKeluar)}</span></span>
-          <span>Saldo akhir: <span style="color:${headerColor};font-weight:700;">${rp(g.saldoAkhir)}</span></span>
-        </span>
-      </div>
-      <div class="kas-month-body" style="display:none;">
-        <table class="tbl"><thead><tr>
-          <th onclick="sortKasMonth('${k}','id')" style="cursor:pointer;user-select:none;">TRX ID${arrow('id')}</th>
-          <th onclick="sortKasMonth('${k}','tanggal')" style="cursor:pointer;user-select:none;">Tanggal${arrow('tanggal')}</th>
-          <th onclick="sortKasMonth('${k}','keterangan')" style="cursor:pointer;user-select:none;">Keterangan${arrow('keterangan')}</th>
-          <th onclick="sortKasMonth('${k}','masuk')" class="r" style="color:var(--hijau);cursor:pointer;user-select:none;">Masuk${arrow('masuk')}</th>
-          <th onclick="sortKasMonth('${k}','keluar')" class="r" style="color:var(--red);cursor:pointer;user-select:none;">Keluar${arrow('keluar')}</th>
-          <th class="r">Saldo</th>
-        </tr></thead><tbody>${rowsHtml}</tbody></table>
-      </div>
-    </div>`;
+    const [y,mo]=key.split('-'),label=months[Number(mo)-1]?months[Number(mo)-1]+' '+y:'Tanpa tanggal';
+    return `<div class="kas-month-grp" data-key="${key}" style="margin-bottom:8px;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden;"><div onclick="toggleKasMonth('${key}')" style="cursor:pointer;padding:10px 12px;background:#f8fafc;display:flex;flex-wrap:wrap;align-items:center;gap:12px;"><span class="kas-month-arrow">▶</span><strong>${label}</strong><small>${g.rows.length} ${archive?'mutasi':'baris efektif'}</small><span style="margin-left:auto;display:flex;gap:14px;flex-wrap:wrap;font-size:12px;"><span>Masuk: <b style="color:var(--hijau);">${rp(g.masuk)}</b></span><span>Keluar: <b style="color:var(--red);">${rp(g.keluar)}</b></span>${archive?'':`<span>Saldo akhir: <b>${rp(g.saldo)}</b></span>`}</span></div><div class="kas-month-body" style="display:none;overflow-x:auto;"><table class="tbl"><thead><tr>${[['id',archive?'ID Mutasi':'ID Jurnal'],['tanggal','Tanggal'],['keterangan','Keterangan'],['masuk','Masuk'],['keluar','Keluar']].map(([col,label])=>`<th style="cursor:pointer;" onclick="sortKasMonth('${key}','${col}')">${label}${sort.col===col?(sort.dir==='asc'?' ▲':' ▼'):''}</th>`).join('')}${archive?'':'<th class="r">Saldo</th>'}</tr></thead><tbody>${html}</tbody></table></div></div>`;
   }).join('');
-
-  el.innerHTML=html;
+  el.innerHTML=controls+notice+(body||'<div class="empty">Tidak ada transaksi dalam periode ini.</div>');
 }
+
 
 function toggleKasMonth(key){
   const grp=document.querySelector(`.kas-month-grp[data-key="${key}"]`);if(!grp)return;
