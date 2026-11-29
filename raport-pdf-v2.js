@@ -19,7 +19,7 @@ function render(snapshot,JsPDF=root.jspdf?.jsPDF){
  function space(n){if(y+n>192){doc.addPage();y=12;}}
  function text(t,size=10,bold=false){const lines=doc.splitTextToSize(String(t||''),W-2*M);space(lines.length*size*.42+2);doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(size);doc.text(lines,M,y);y+=lines.length*size*.42+2;}
  function table(opts){doc.autoTable({startY:y,margin:{top:12,bottom:12,left:M,right:M},theme:'grid',styles:{fontSize:9,cellPadding:1.2,lineColor:[145,145,145],lineWidth:.15,textColor:[20,20,20],overflow:'linebreak'},headStyles:{fillColor:[255,255,255],textColor:[20,20,20],fontStyle:'bold'},...opts});y=doc.lastAutoTable.finalY+5;}
- doc.setFontSize(15);doc.setFont('helvetica','bold');doc.text(sym?'RAPORT KBM':'RAPORT KETERTIBAN KELUARGA',W/2,y,{align:'center'});y+=6;doc.setFontSize(10);doc.text('PPG DESA PERWIRA',W/2,y,{align:'center'});y+=6;
+ doc.setFontSize(15);doc.setFont('helvetica','bold');doc.text('REKAP KEHADIRAN',W/2,y,{align:'center'});y+=6;doc.setFontSize(10);doc.text('PPG DESA PERWIRA',W/2,y,{align:'center'});y+=6;
  text('Periode: '+fmt(start)+' - '+fmt(end));if(!sym)text('Keluarga: '+name+' | Kelompok: '+group);
  if(!sym){text('A. PERFORMA KEHADIRAN ORANG TUA',11,true);
  const parents=(snapshot.parents||[]).map(p=>({...p,events:(p.events||[]).filter(e=>e.date>=start&&e.date<=end)}));
