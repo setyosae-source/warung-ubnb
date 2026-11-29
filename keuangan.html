@@ -481,7 +481,7 @@ body{font-size:13px;line-height:1.45}
 <div class="page" id="page-kas" >
       <div class="card">
         <div class="card-title">
-          <h3>Saldo akun kas</h3>
+          <h3>Posisi Kas UBNB</h3>
           <div class="btn-row">
             <button class="btn primary" onclick="openModalMutasiKas()">+ Transaksi Kas Umum</button>
             <button class="btn secondary" onclick="recalcAllSaldo()">✓ Periksa Saldo</button>
@@ -489,10 +489,10 @@ body{font-size:13px;line-height:1.45}
             <button class="btn primary" onclick="openModalKas()">+ Kas Baru</button>
           </div>
         </div>
-        <div id="kas-summary" style="margin:8px 0 12px;"></div>
-        <div class="tbl-wrap"><div id="kas-list"></div></div>
+        <div id="kas-summary" hidden></div>
+        <div id="kas-list" hidden></div>
+        <div id="ku-location-panel" class="ku-location"></div>
       </div>
-      <div id="ku-location-panel" class="card ku-location"></div>
 </div>
 <div class="page" id="page-transfer-kas"><div class="card"><h3>Transfer antar akun kas</h3><p class="ku-muted">Gunakan untuk perpindahan antar akun pembukuan.</p><button class="btn primary" onclick="openModalTransfer()">+ Transfer antar akun</button></div><div class="card ku-location" id="page-transfer-kas-content"></div></div>
 <div class="page" id="page-kas-akbar"><div class="card ku-location" id="page-kas-akbar-content"></div></div>
@@ -3070,16 +3070,11 @@ async function simpanKasKu(){
 let kasUmumToken=null,kasUmumPending=null;
 const kasUmumKategori=[['6-110','Musyawarah'],['6-106','MPPS'],['6-101','Operasional Warung'],['6-103','Angkut & Transportasi'],['6-104','Perlengkapan'],['6-108','Tali Asih & Sosial'],['6-111','Operasional Laundry'],['6-112','Biaya Lain-lain'],['6-113','Admin Bank']];
 let kasLokasiRequest=0;
+const kuLokasiKas={9:'Kas kelompok4',11:'Kas Service',14:'Kas Kasir Toko PW3',15:'Kas tunai bendahara',16:'BJBS',17:'BSI',18:'BCA',19:'Kas dipegang Setyo',20:'Kas dipegang Akbar'};
 async function loadKasUmumLokasi(){
- const seq=++kasLokasiRequest,el=document.getElementById('mutasi-lokasi'),kas=Number(document.getElementById('mutasi-kas-id').value),tgl=document.getElementById('mutasi-tgl').value,prev=el.value;
- el.replaceChildren(new Option('Memuat lokasi…',''));el.disabled=true;
- try{
- const {data,error}=await sb.from('keuangan_rekonsiliasi').select('label,tanggal').eq('jenis','aktual').eq('diarsipkan',false).eq('kas_id',kas).lt('tanggal',tgl).order('tanggal',{ascending:false});
- if(seq!==kasLokasiRequest)return;if(error)throw error;
- const labels=[...new Set((data||[]).map(x=>x.label))];
- el.replaceChildren(new Option('— Pilih lokasi —',''),...labels.map(x=>new Option(x,x)));if(labels.includes(prev))el.value=prev;else if(labels.length===1)el.value=labels[0];
- if(!labels.length)toast('Lokasi kas belum memiliki posisi dasar sebelum tanggal transaksi.',true);
- }catch(e){if(seq===kasLokasiRequest){el.replaceChildren(new Option('Gagal memuat lokasi',''));toast(e.message,true);}}finally{if(seq===kasLokasiRequest)el.disabled=false;}
+ const el=document.getElementById('mutasi-lokasi'),kas=Number(document.getElementById('mutasi-kas-id').value),label=kuLokasiKas[kas];
+ el.replaceChildren(new Option(label||'Pilih kas terlebih dahulu',label||''));
+ el.disabled=false;
 }
 function updateMutasiUI(){
  const type=document.getElementById('mutasi-tipe').value, sel=document.getElementById('mutasi-kategori'), prior=sel.value;
@@ -3090,10 +3085,10 @@ function updateMutasiUI(){
 }
 function openModalMutasiKas(kasId){
  if(kasUmumPending){toast('Ada posting yang belum terkonfirmasi. Buka kembali transaksi sebelumnya dan ulangi POST dengan data sama.',true);openModal('modal-mutasi-kas');return;}
- const sel=document.getElementById('mutasi-kas-id'), opts=D.kas.filter(k=>[1,9,11,14].includes(Number(k.id)));
+ const sel=document.getElementById('mutasi-kas-id'), opts=D.kas.filter(k=>Object.hasOwn(kuLokasiKas,Number(k.id)));
  sel.replaceChildren(new Option('— Pilih kas —',''),...opts.map(k=>new Option(k.nama, k.id)));
  if(kasId&&!opts.some(k=>Number(k.id)===Number(kasId))){toast('Kas ini memakai transfer atau aplikasi operasional terkait.',true);return;}
- sel.value=kasId||'1';document.getElementById('mutasi-jumlah').value='';document.getElementById('mutasi-ket').value='';
+ sel.value=kasId||'15';document.getElementById('mutasi-jumlah').value='';document.getElementById('mutasi-ket').value='';
  document.getElementById('mutasi-tipe').value='keluar';document.getElementById('mutasi-tgl').value=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Jakarta'});
  document.getElementById('mutasi-kategori').dataset.type='';kasUmumToken=crypto.randomUUID();updateMutasiUI();document.getElementById('mutasi-kategori').value='';openModal('modal-mutasi-kas');document.getElementById('mutasi-lokasi').replaceChildren(new Option('Pilih lokasi',''));loadKasUmumLokasi();
 }
@@ -3112,7 +3107,11 @@ async function simpanMutasiKas(){
  try{await refreshAll();}catch(e){toast('Posting berhasil; muat ulang untuk melihat saldo.',true);}
  }catch(e){toast('Posting: '+e.message,true);}finally{btn.disabled=false;}
 }
+let kuTransferPending=null;
 function openModalTransfer(){
+  if(kuTransferPending){openModal('modal-transfer-kas');return;}
+  const eligible=D.kas.filter(k=>[5,9,11,13,14,15,16,17,18,19,20].includes(Number(k.id)));
+  for(const id of ['transfer-dari','transfer-ke'])document.getElementById(id).replaceChildren(new Option('— Pilih kas —',''),...eligible.map(k=>new Option(k.nama,k.id)));
   document.getElementById('transfer-dari').value='';
   document.getElementById('transfer-ke').value='';
   document.getElementById('transfer-jumlah').value='';
@@ -3146,60 +3145,18 @@ function updateTransferInfo(){
 }
 
 async function simpanTransferKas(){
-  const button=document.querySelector('#modal-transfer-kas button[onclick="simpanTransferKas()"]');
-  if(button?.disabled)return;
-  if(button)button.disabled=true;
-  try{
-  const dariId=parseInt(document.getElementById('transfer-dari').value);
-  const keId=parseInt(document.getElementById('transfer-ke').value);
-  const jumlah=parseFloat(document.getElementById('transfer-jumlah').value)||0;
-  const ket=document.getElementById('transfer-ket').value.trim()||'Transfer Kas';
-  const tgl=document.getElementById('transfer-tgl').value;
-  if(!dariId||!keId){toast('Pilih kas asal dan tujuan',true);return;}
-  if(dariId===keId){toast('Kas asal dan tujuan harus berbeda',true);return;}
-  if(!jumlah){toast('Masukkan jumlah transfer',true);return;}
-  const dariKas=D.kas.find(k=>k.id===dariId);
-  const keKas=D.kas.find(k=>k.id===keId);
-  if(!dariKas||!keKas)return;
-  if(dariKas.saldo<jumlah){toast(`Saldo ${dariKas.nama} tidak cukup (${rp(dariKas.saldo)})`,true);return;}
-
-  // Update saldo kedua kas
-  await kuPastikanTersimpan(sb.from('kas').update({saldo:dariKas.saldo-jumlah}).eq('id',dariId));
-  await kuPastikanTersimpan(sb.from('kas').update({saldo:keKas.saldo+jumlah}).eq('id',keId));
-
-  // Catat mutasi kedua kas (pakai ref_pair_id untuk pasangkan keluar+masuk)
-  const pairId='trf-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7);
-  await kuPastikanTersimpan(sb.from('kas_mutasi').insert([
-    {kas_id:dariId,tipe:'keluar',kategori:'transfer',jumlah,
-     keterangan:`Transfer ke ${keKas.nama} - ${ket}`,tanggal:tgl,operator:CU.username,
-     ref_type:'transfer',ref_pair_id:pairId},
-    {kas_id:keId,tipe:'masuk',kategori:'transfer',jumlah,
-     keterangan:`Transfer dari ${dariKas.nama} - ${ket}`,tanggal:tgl,operator:CU.username,
-     ref_type:'transfer',ref_pair_id:pairId}
-  ]));
-
-  // Buat jurnal transfer
-  const dariCOA=getFnKodeCOA(dariId);
-  const keCOA=getFnKodeCOA(keId);
-  const{data:coaDari}=await sb.from('coa').select('id,nama').eq('kode',dariCOA).single();
-  const{data:coaKe}=await sb.from('coa').select('id,nama').eq('kode',keCOA).single();
-  if(!coaDari||!coaKe)throw new Error('Akun COA transfer belum tersedia');
-  if(coaDari&&coaKe){
-    await simpanJurnalAtomik({tanggal:tgl,
-      keterangan:`Transfer Kas: ${dariKas.nama} → ${keKas.nama} - ${ket}`,
-      referensi:`TRF-${dariId}-${keId}-${Date.now()}`,
-      total_debit:jumlah,total_kredit:jumlah,status:'posted',operator:CU.username
-    },[
-        {coa_id:coaKe.id,kode_akun:keCOA,nama_akun:coaKe.nama,debit:jumlah,kredit:0},
-        {coa_id:coaDari.id,kode_akun:dariCOA,nama_akun:coaDari.nama,debit:0,kredit:jumlah}
-    ]);
-  }
-
-  closeModal('modal-transfer-kas');await refreshAll();
-  toast(`✅ Transfer ${rp(jumlah)} dari ${dariKas.nama} ke ${keKas.nama} berhasil!`);
-  }catch(error){
-    toast("Proses kas belum selesai: "+error.message+". Muat ulang dan periksa mutasi serta jurnal sebelum mengulang.",true);
-  }finally{if(button)button.disabled=false;}
+ const btn=document.querySelector('#modal-transfer-kas button[onclick="simpanTransferKas()"]');if(btn.disabled)return;
+ const v=id=>document.getElementById(id).value;
+ const data={p_asal:Number(v('transfer-dari')),p_tujuan:Number(v('transfer-ke')),p_jumlah:Number(v('transfer-jumlah')),p_tanggal:v('transfer-tgl'),p_ket:v('transfer-ket').trim()||'Transfer Kas'};
+ if(!data.p_asal||!data.p_tujuan||data.p_asal===data.p_tujuan||!Number.isFinite(data.p_jumlah)||data.p_jumlah<=0||!data.p_tanggal)return toast('Lengkapi data transfer',true);
+ const fingerprint=JSON.stringify(data);if(kuTransferPending&&kuTransferPending.fingerprint!==fingerprint)return toast('Posting sebelumnya belum pasti. Gunakan data yang sama.',true);
+ if(!kuTransferPending)kuTransferPending={fingerprint,token:crypto.randomUUID()};
+ btn.disabled=true;try{
+ const {data:result,error}=await sb.rpc('ku_transfer_kas_v2',{...data,p_token:kuTransferPending.token});
+ if(error){if(error.code&&!error.code.startsWith('PGRST'))kuTransferPending=null;throw error;}
+ if(!result?.id)throw Error('Hasil posting belum terkonfirmasi.');
+ kuTransferPending=null;closeModal('modal-transfer-kas');toast('Transfer berhasil: '+result.no_jurnal);await refreshAll();
+ }catch(e){toast(e.message,true);}finally{btn.disabled=false;}
 }
 
 // ═══ TUTUP BUKU ═══════════════════════════════════════════
@@ -3286,7 +3243,7 @@ async function recalcAllSaldo(){
 }
 
 </script>
-<script src="keuangan-audit.js?v=20261129-r25"></script>
+<script src="keuangan-audit.js?v=20261129-r26"></script>
 <script>
 function kuQuickCash(tipe){openModalMutasiKas();if(!kasUmumPending){document.getElementById('mutasi-tipe').value=tipe;updateMutasiUI();}document.getElementById('ku-fab-actions').hidden=true;document.getElementById('ku-fab-toggle').setAttribute('aria-expanded','false');}
 function kuToggleFab(){const el=document.getElementById('ku-fab-actions');el.hidden=!el.hidden;document.getElementById('ku-fab-toggle').setAttribute('aria-expanded',String(!el.hidden));}
