@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0f5f3a">
-<title>Absen Kegiatan · v92</title>
+<title>Absen Kegiatan · v93</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 *{box-sizing:border-box}
@@ -73,6 +73,9 @@ button,input,textarea{font:inherit}
 .izin{background:#fff3d1;color:#80510a;border:1px solid #e8c566}
 .sakit{background:#fff0f0;color:#992e2e;border:1px solid #eeb5b5}
 .action:disabled{opacity:.45;cursor:not-allowed}
+.action-card .status{max-width:none;margin:12px 0 0;overflow-wrap:anywhere}
+.action-card{max-height:calc(100dvh - 36px);overflow-y:auto}
+.action,.action-close,.reason-actions button{touch-action:manipulation}
 
 .reason-panel{display:none;margin-top:13px;padding:13px;border:1px solid #ebcc75;background:#fffbef;border-radius:11px}
 .reason-panel.show{display:block}
@@ -180,6 +183,7 @@ button,input,textarea{font:inherit}
           </div>
         </div>
 
+        <div id="actionStatus" class="status" role="status" aria-live="polite"></div>
         <button id="btnCloseAction" class="action-close">Batal</button>
       </div>
     </div>
@@ -244,12 +248,19 @@ function fmtDate(d){
 }
 function fmtTime(v){return v?String(v).slice(0,5):''}
 function setStatus(msg,type='busy'){
-  el.status.textContent=msg;
-  el.status.className='status show '+type;
+  const modal=document.getElementById('actionStatus');
+  const inModal=el.actionModal.classList.contains('show');
+  for(const box of [el.status,modal]){
+    if(!box)continue;
+    const visible=(box===modal)===inModal;
+    box.textContent=visible?msg:'';
+    box.className=visible?'status show '+type:'status';
+  }
 }
 function clearStatus(){
-  el.status.textContent='';
-  el.status.className='status';
+  for(const box of [el.status,document.getElementById('actionStatus')]){
+    if(box){box.textContent='';box.className='status';}
+  }
 }
 function updateStats(){
   el.stat.textContent=`📊 Hadir: ${hadirCount} / ${totalCount}`;
@@ -283,6 +294,7 @@ function setBusy(v){
   el.sakit.disabled=v;
   el.sendReason.disabled=v;
   el.closeAction.disabled=v;
+  el.cancelReason.disabled=v;
 }
 function renderCode(){
   el.boxes.forEach((b,i)=>{
@@ -329,6 +341,7 @@ function openAction(row){
   el.reason.value='';
   el.actionModal.classList.add('show');
   el.actionModal.setAttribute('aria-hidden','false');
+  clearStatus();
   setBusy(false);
 }
 async function lookupCode(){
@@ -348,21 +361,26 @@ async function lookupCode(){
   }
 }
 function getGps(){
-  return new Promise((resolve,reject)=>{
-    if(!navigator.geolocation){
-      reject(new Error('Lokasi perangkat tidak tersedia'));
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      p=>resolve({
-        lat:p.coords.latitude,
-        lng:p.coords.longitude,
-        accuracy:p.coords.accuracy,
-        at:new Date().toISOString()
-      }),
-      e=>reject(new Error(e?.message||'Lokasi perangkat tidak dapat dibaca')),
-      {enableHighAccuracy:true,timeout:12000,maximumAge:30000}
-    );
+  if(!window.isSecureContext)return Promise.reject(new Error('Lokasi memerlukan halaman HTTPS. Buka kembali link absensi resmi.'));
+  if(!navigator.geolocation)return Promise.reject(new Error('Lokasi perangkat tidak tersedia.'));
+  const request=(high,ms)=>new Promise((resolve,reject)=>{
+    let done=false;
+    const finish=(fn,value)=>{if(done)return;done=true;clearTimeout(timer);fn(value);};
+    const timer=setTimeout(()=>finish(reject,{code:3}),ms+1000);
+    try{navigator.geolocation.getCurrentPosition(
+      p=>finish(resolve,{lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy,at:new Date().toISOString()}),
+      e=>finish(reject,e),
+      {enableHighAccuracy:high,timeout:ms,maximumAge:30000}
+    );}catch(e){finish(reject,e);}
+  });
+  const denied=()=>new Error('Izin lokasi ditolak. Aktifkan Lokasi/GPS HP, lalu di Chrome buka ikon di kiri alamat situs > Izin > Lokasi > Izinkan. Setelah itu tekan Hadir lagi.');
+  return request(true,10000).catch(e=>{
+    if(e?.code===1)throw denied();
+    setStatus('GPS belum ditemukan. Mencoba lokasi perangkat sekali lagi…','busy');
+    return request(false,7000).catch(e2=>{
+      if(e2?.code===1)throw denied();
+      throw new Error('Lokasi belum berhasil dibaca. Pastikan GPS aktif, izin lokasi Chrome diizinkan, dan coba di tempat terbuka. Tekan Hadir untuk mencoba lagi.');
+    });
   });
 }
 
@@ -397,8 +415,9 @@ async function submitStatus(status,reason=''){
   try{
     let gps=null;
     if(status==='hadir'){
-      setStatus('Mencatat kehadiran...','busy');
+      setStatus('Mengambil lokasi GPS… Izinkan akses lokasi jika diminta.','busy');
       gps=await getGps();
+      setStatus('Lokasi ditemukan. Menyimpan kehadiran…','busy');
     }else if(status==='izin'){
       if(!String(reason||'').trim()){
         setBusy(false);
@@ -413,13 +432,18 @@ async function submitStatus(status,reason=''){
       setStatus('Mencatat sakit...','busy');
     }
 
-    const {data,error}=await sb.rpc('dk_public_attendance_mark',{
+    const ctl=new AbortController();
+    const timeout=setTimeout(()=>ctl.abort(),15000);
+    let result;
+    try{result=await sb.rpc('dk_public_attendance_mark',{
       p_token:token,
       p_hadir_id:Number(selected.hadir_id),
       p_status:status,
       p_reason:String(reason||'').trim()||null,
       p_gps:gps
-    });
+    }).abortSignal(ctl.signal);}finally{clearTimeout(timeout);}
+    if(ctl.signal.aborted)throw new Error('Server belum memberikan konfirmasi. Coba tekan kembali untuk memastikan status tersimpan.');
+    const {data,error}=result;
     if(error)throw new Error(error.message||'Gagal menyimpan absen');
     if(!data?.ok)throw new Error(data?.error||'Gagal menyimpan absen');
 
