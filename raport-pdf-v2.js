@@ -30,12 +30,12 @@ function render(snapshot,JsPDF=root.jspdf?.jsPDF){
  const chunks=all.length?Array.from({length:Math.ceil(all.length/maxCols)},(_,i)=>all.slice(i*maxCols,(i+1)*maxCols)):[[]];
  for(let idx=0;idx<chunks.length;idx++){
  const events=chunks[idx],last=idx===chunks.length-1,recapHeaders=last?['H','I','S','TK','%']:[];
- const widths=last?[8,8,8,9,14]:[],nameWidth=40,available=W-2*M-nameWidth-widths.reduce((x,y)=>x+y,0),eventWidth=events.length?available/events.length:0;
+ const widths=last?[8,8,8,9,14]:[],nameWidth=40,eventWidth=14.5; const tableWidth=nameWidth+events.length*eventWidth+widths.reduce((x,y)=>x+y,0);
  const heads=[['Tgl',...events.map(e=>fmt(e.date).slice(0,5)),...recapHeaders.map(x=>({content:x,rowSpan:3,styles:{valign:'middle',halign:'center',fillColor:[238,238,238]}}))],['Hari',...events.map(e=>days[day(e.date)].slice(0,3))],['Acara',...events.map(short)]];
  const body=parents.map(p=>{const map=new Map(p.events.map(e=>[eventKey(e),status(e.status)])),c=counts(p.events.map(e=>status(e.status)));return [p.name,...events.map(e=>{const v=map.get(eventKey(e));return v==='T'?'TK':v||'';}),...(last?[c.H,c.I,c.S,c.T,c.pct]:[])];});
  if(chunks.length>1)text('Bagian '+(idx+1)+'/'+chunks.length+(last?' — rekap seluruh periode':''),8);
  space(30);
- table({head:heads,body,showHead:'everyPage',styles:{fontSize:8,cellPadding:.9,halign:'center',valign:'middle',lineWidth:.15,lineColor:[145,145,145],textColor:[20,20,20],overflow:'linebreak'},columnStyles:Object.fromEntries([[0,{cellWidth:nameWidth,halign:'left'}],...events.map((e,i)=>[i+1,{cellWidth:eventWidth}]),...widths.map((w,i)=>[events.length+1+i,{cellWidth:w}])]),didParseCell(h){const c=h.column.index;if(c===0)h.cell.styles.halign='left';if(h.section==='head'&&c>0&&c<=events.length&&[0,6].includes(day(events[c-1].date)))h.cell.styles.fillColor=[225,229,235];if(h.section==='body'){if(c>events.length){h.cell.styles.fillColor=[240,240,240];h.cell.styles.fontStyle='bold';}else if(c>0){const v=h.cell.raw==='TK'?'T':h.cell.raw;if(colors[v])h.cell.styles.fillColor=colors[v];}}}});
+ table({head:heads,body,tableWidth,showHead:'everyPage',styles:{fontSize:8,cellPadding:.9,halign:'center',valign:'middle',lineWidth:.15,lineColor:[145,145,145],textColor:[20,20,20],overflow:'linebreak'},columnStyles:Object.fromEntries([[0,{cellWidth:nameWidth,halign:'left'}],...events.map((e,i)=>[i+1,{cellWidth:eventWidth}]),...widths.map((w,i)=>[events.length+1+i,{cellWidth:w}])]),didParseCell(h){const c=h.column.index;if(c===0)h.cell.styles.halign='left';if(h.section==='head'&&c>0&&c<=events.length&&[0,6].includes(day(events[c-1].date)))h.cell.styles.fillColor=[225,229,235];if(h.section==='body'){if(c>events.length){h.cell.styles.fillColor=[240,240,240];h.cell.styles.fontStyle='bold';}else if(c>0){const v=h.cell.raw==='TK'?'T':h.cell.raw;if(colors[v])h.cell.styles.fillColor=colors[v];}}}});
  }
  }
  if(!sym)y+=8;
