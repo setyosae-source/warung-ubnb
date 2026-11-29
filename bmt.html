@@ -563,9 +563,9 @@ table.ppr-angs tr.tot td{font-weight:bold;background:#e8f5e9;border-top:2px soli
 
   <div class="kas-row">
     <div class="kas-box">
-      <div class="kas-lbl">💵 Kas Utama — seluruh usaha</div>
+      <div class="kas-lbl">💵 Kas Akbar</div>
       <div class="kas-val" id="dash-kas-val">—</div>
-      <div class="kas-hint">Kas operasional aktif</div><button class="btn sm" style="margin-top:8px" onclick="bmtTutupIjarah(this)">Posting akrual Ijarah</button><button class="btn sm" style="margin-top:8px" onclick="bmtBiayaOperasional(this)">+ Catat biaya operasional</button>
+      <div class="kas-hint" id="dash-kas-hint">COA 1-135 · Posisi Kas UBNB</div><button class="btn sm" style="margin-top:8px" onclick="refreshKasAkbar()">Refresh saldo</button><button class="btn sm" style="margin-top:8px" onclick="bmtTutupIjarah(this)">Posting akrual Ijarah</button><button class="btn sm" style="margin-top:8px" onclick="bmtBiayaOperasional(this)">+ Catat biaya operasional</button>
     </div>
     <div class="kas-box">
       <div class="kas-lbl" id="dash-dana-label">Modal Pemodal Tercatat</div>
@@ -2137,15 +2137,30 @@ async function bmtTutupIjarah(btn){
  if(!confirm('Posting akrual Ijarah sampai '+cutoff+'? Tidak mengubah kas.'))return;
  btn.disabled=true;try{const {data,error}=await sb.rpc('bmt_ijarah_tutup_periode_v1',{p_cutoff:cutoff});if(error)throw error;toast('Jurnal akrual baru: '+data);}catch(e){toast(e.message,true);}finally{btn.disabled=false;}
 }
+let kasAkbarRequest=0;
+async function refreshKasAkbar(){
+ const seq=++kasAkbarRequest,el=document.getElementById('dash-kas-val'),hint=document.getElementById('dash-kas-hint');if(!el||!CU)return;
+ try{
+  const {data,error}=await sb.from('kas').select('id,nama,kode_coa,saldo').eq('id',20).eq('kode_coa','1-135').single();
+  if(seq!==kasAkbarRequest||!CU)return;
+  if(error||data?.saldo==null||!Number.isFinite(Number(data.saldo)))throw Error(error?.message||'Saldo tidak tersedia');
+  el.textContent=rp(Number(data.saldo));
+  hint.textContent='COA 1-135 · Update '+new Date().toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'})+' WIB';
+  const k=aKas.find(x=>Number(x.id)===20);if(k)k.saldo=data.saldo;
+ }catch(e){if(seq===kasAkbarRequest){el.textContent='Tidak tersedia';hint.textContent='Gagal memuat saldo · tekan Refresh saldo';}}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&CU&&document.getElementById('pg-dash')?.classList.contains('show'))refreshKasAkbar();});
+setInterval(()=>{if(!document.hidden&&CU&&document.getElementById('pg-dash')?.classList.contains('show'))refreshKasAkbar();},30000);
 function renderDashboard(){
-  const kasBMT=aKas.find(k=>Number(k.id)===1);
-  const kasVal=kasBMT?parseFloat(kasBMT.saldo||0):0;
+  const kasBMT=aKas.find(k=>k.kode_coa==='1-135'&&Number(k.id)===20);
+  const kasVal=kasBMT?.saldo==null?null:Number(kasBMT.saldo);
   const mpTotal=aPenyertaanInternal.filter(p=>p.status==='aktif').reduce((s,p)=>s+Number(p.jumlah_modal||0),0);
   const extSisa=p=>Math.max(0,Number(p.jumlah_modal||0)-aBHEksternal.filter(b=>Number(b.penyertaan_id)===Number(p.id)&&b.sudah_dibayar===true).reduce((s,b)=>s+Number(b.pokok_ke_mitra||0),0));
   const peTotal=aPenyertaanEksternal.filter(p=>p.status==='aktif').reduce((s,p)=>s+extSisa(p),0);
   const modalUB=poolDashboard?.saldo_resmi==null?null:Number(poolDashboard.saldo_resmi);
   const totalDana=mpTotal+peTotal+(modalUB??0);
-  document.getElementById('dash-kas-val').textContent=fmtRb(kasVal);
+  document.getElementById('dash-kas-val').textContent=kasVal===null||!Number.isFinite(kasVal)?'Tidak tersedia':rp(kasVal);
+  refreshKasAkbar();
   document.getElementById('dash-total-dana').textContent=fmtRb(totalDana);
   document.getElementById('dash-dana-label').textContent=modalUB==null?'Modal Pemodal Tercatat':'Total Modal Tercatat';
   document.getElementById('dash-dana-hint').textContent=modalUB==null?'Pokok anggota + sisa pokok mitra; modal UB belum ditetapkan':'Modal UB + pokok anggota + sisa pokok mitra';
