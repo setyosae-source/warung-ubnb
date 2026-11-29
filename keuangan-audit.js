@@ -1,7 +1,7 @@
 /* Keuangan UBNB - reconciliation and posted-journal reports, 2026-11-28. */
 (function(){
 'use strict';
-const version='2026.11.29-R20';
+const version='2026.11.29-R21';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>Number(v)||0;
 const money=v=>`${num(v)<0?'−':''}Rp ${Math.abs(num(v)).toLocaleString('id-ID')}`;
@@ -308,7 +308,32 @@ recalcAllSaldo=function(){const y=Number(today().slice(0,4));const rows=D.kas.fi
 const oldRefresh=refreshAll;refreshAll=async function(){await oldRefresh();refreshReports();};
 const oldShow=showPage;showPage=function(n,el){oldShow(n,el);if(n==='rekonsiliasi')loadRecon();};
 function reconDate(){return document.getElementById('recon-date').value||today();}
-async function loadRecon(){reconLoaded=false;reconError='';try{if(!CU)throw Error('Masuk terlebih dahulu');const allowed=await sb.rpc('ubnb_finance_recon_allowed');if(allowed.error)throw allowed.error;if(!allowed.data)throw Error('Rekonsiliasi tersedia untuk pemilik/admin/bendahara/keuangan.');recon=await financeFetchAll(sb.from('keuangan_rekonsiliasi').select('*').or(`and(jenis.eq.aktual,tanggal.eq.${reconDate()}),and(jenis.eq.bukti,tanggal.lte.${reconDate()}))`).eq('diarsipkan',false).order('id'));reconLoaded=true;}catch(e){reconError=e.message;}renderRecon();}
+let reconBookLoadedAt='';
+async function fetchReconBookData(){
+ const tables=['jurnal_umum','jurnal_detail','kas_mutasi','kas','coa'];
+ const entries=await Promise.all(tables.map(async table=>{
+  let q=sb.from(table).select('*').order('id',{ascending:true});
+  if(table==='coa')q=q.eq('is_aktif',true);
+  return [table,await financeFetchAll(q)];
+ }));
+ return Object.fromEntries(entries);
+}
+async function loadRecon(){
+ reconLoaded=false;reconError='';reconBookLoadedAt='';renderRecon();
+ try{
+  if(!CU)throw Error('Masuk terlebih dahulu');
+  const allowed=await sb.rpc('ubnb_finance_recon_allowed');
+  if(allowed.error)throw allowed.error;
+  if(!allowed.data)throw Error('Rekonsiliasi tersedia untuk pemilik/admin/bendahara/keuangan.');
+  const [book,records]=await Promise.all([
+   fetchReconBookData(),
+   financeFetchAll(sb.from('keuangan_rekonsiliasi').select('*').or(`and(jenis.eq.aktual,tanggal.eq.${reconDate()}),and(jenis.eq.bukti,tanggal.lte.${reconDate()}))`).eq('diarsipkan',false).order('id'))
+  ]);
+  Object.assign(D,book);recon=records;reconLoaded=true;
+  reconBookLoadedAt=new Date().toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+ }catch(e){reconError=e.message;}
+ renderRecon();
+}
 function actualRows(){return recon.filter(r=>r.jenis==='aktual');}
 function matches(b){const rows=(D.kas_mutasi||[]).filter(m=>m.tipe==='keluar'&&num(m.jumlah)===num(b.jumlah)&&(!b.kas_id||m.kas_id===b.kas_id));return rows.sort((a,c)=>Math.abs(Date.parse(a.tanggal)-Date.parse(b.tanggal))-Math.abs(Date.parse(c.tanggal)-Date.parse(b.tanggal))).slice(0,15);}
 let evidenceFilter='pending';
@@ -317,7 +342,7 @@ function renderRecon(){
  const out=document.getElementById('recon-result');if(!out)return;
  if(!reconLoaded){out.innerHTML='<p>'+esc(reconError||'Memuat rekonsiliasi…')+'</p>';return;}
  const m=ledger(Number(reconDate().slice(0,4)),reconDate()),actual=actualRows(),known=actual.reduce((s,r)=>s+num(r.jumlah),0),pending=actual.filter(r=>r.jumlah===null||!r.terkonfirmasi);
- document.getElementById('recon-book-date').textContent='Saldo buku per '+m.end+' · Piutang tidak dihitung sebagai kas.';
+ document.getElementById('recon-book-date').textContent='Saldo buku per '+m.end+' · Data dimuat '+reconBookLoadedAt+' WIB · Piutang tidak dihitung sebagai kas.';
  const note=r=>r.catatan?'<details class="rek-note"><summary>Catatan</summary><p>'+esc(r.catatan)+'</p></details>':'';
  const status=r=>'<span class="rek-badge '+(r.terkonfirmasi?'ok':'wait')+'">'+(r.terkonfirmasi?'Dikonfirmasi':'Belum dikonfirmasi')+'</span>';
  const amount=r=>r.jumlah===null?'Belum diketahui':money(r.jumlah);
