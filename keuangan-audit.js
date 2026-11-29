@@ -1,7 +1,7 @@
 /* Keuangan UBNB - reconciliation and posted-journal reports, 2026-11-28. */
 (function(){
 'use strict';
-const version='2026.11.29-R25';
+const version='2026.11.29-R26';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>Number(v)||0;
 const money=v=>`${num(v)<0?'−':''}Rp ${Math.abs(num(v)).toLocaleString('id-ID')}`;
@@ -400,28 +400,42 @@ async function lokasiPanel(el,end,mode){
   const latest=new Map();const inactiveKas=new Set((D.kas||[]).filter(k=>/TIDAK AKTIF|TIDAK DIGUNAKAN/i.test(k.keterangan||'')).map(k=>Number(k.id)));for(const a of snap){if(inactiveKas.has(Number(a.kas_id)))continue;if(!latest.has(a.label))latest.set(a.label,a);}
   const linked=new Map(links.map(l=>[Number(l.mutasi_id),l.lokasi]));
   const signed=m=>m.tipe==='masuk'?num(m.jumlah):m.tipe==='keluar'?-num(m.jumlah):0;
+  const locMap={'Kas tunai bendahara':15,'BJBS':16,'BSI':17,'BCA':18,'Kas dipegang Setyo':19,'Kas dipegang Akbar':20};
+  const physical=m=>!['kas_reklas','kas_koreksi'].includes(m.ref_type);
+  const direct=(a,m)=>Number(m.kas_id)===Number(locMap[a.label]||a.kas_id)&&Number(m.kas_id)!==1;
+  const belongs=(a,m)=>physical(m)&&(linked.get(Number(m.id))===a.label||direct(a,m));
   const position=[...latest.values()].map(a=>{
-   const after=muts.filter(m=>linked.get(Number(m.id))===a.label&&m.tanggal>a.tanggal);
-   const same=muts.filter(m=>linked.get(Number(m.id))===a.label&&m.tanggal===a.tanggal);
+   const after=muts.filter(m=>belongs(a,m)&&m.tanggal>a.tanggal);
+   const same=muts.filter(m=>belongs(a,m)&&m.tanggal===a.tanggal);
    const tr=transfers.filter(t=>Number(t.kas_id)===Number(a.kas_id)&&(t.asal===a.label||t.tujuan===a.label)),back=returns.filter(t=>Number(t.kas_id)===Number(a.kas_id)&&t.lokasi===a.label);
    const trAfter=tr.filter(t=>t.tanggal>a.tanggal),backAfter=back.filter(t=>t.tanggal>a.tanggal);
    return {...a,estimate:a.jumlah===null?null:num(a.jumlah)+after.reduce((n,m)=>n+signed(m),0)+trAfter.reduce((n,t)=>n+(t.tujuan===a.label?num(t.jumlah):-num(t.jumlah)),0)+backAfter.reduce((n,t)=>n+num(t.jumlah),0),same:same.length+tr.filter(t=>t.tanggal===a.tanggal).length+back.filter(t=>t.tanggal===a.tanggal).length,changes:after.length+trAfter.length+backAfter.length};
   });
-  const unlinked=muts.filter(m=>!linked.has(Number(m.id)));
+  const unlinked=muts.filter(m=>physical(m)&&Number(m.kas_id)===1&&!linked.has(Number(m.id)));
   const akbar=position.find(a=>a.label==='Kas dipegang Akbar');
   const start=qard.filter(a=>a.jenis==='awal').reduce((n,a)=>n+num(a.jumlah),0),settled=qard.filter(a=>['penggantian','bukti'].includes(a.jenis)).reduce((n,a)=>n+num(a.jumlah),0)+returns.reduce((n,a)=>n+num(a.jumlah),0);
   const akbarHtml='<h3>Kas Akbar</h3><strong>'+ (akbar?.estimate==null?'Belum tersedia':money(akbar.estimate))+'</strong><p>Posisi dasar '+esc(akbar?.tanggal||'—')+'; perubahan teralokasi sesudah tanggal dasar diperhitungkan. Bukan tambahan kas atau modal BMT.</p>';
   const locOpts=position.filter(a=>Number(a.kas_id)===1&&a.tanggal<end&&a.estimate!==null).map(a=>'<option value="'+esc(a.label)+'">'+esc(a.label)+' · '+money(a.estimate)+'</option>').join('');
   const transferHtml='<h3>Transfer lokasi dalam Kas Utama</h3><p>Memindahkan posisi uang saja, bukan pendapatan/biaya dan tidak mengubah saldo buku.</p><div class="no-print"><label>Dari</label><select id="loc-tr-from"><option value="">Pilih asal</option>'+locOpts+'</select><label>Ke</label><select id="loc-tr-to"><option value="">Pilih tujuan</option>'+locOpts+'</select><label>Nominal</label><input id="loc-tr-amount" type="number" min="1"><label>Catatan</label><input id="loc-tr-note" type="text"><button class="btn primary sm" onclick="FinanceAudit.transferLocation(this)">Catat transfer</button></div><details><summary>Riwayat transfer</summary>'+tbl(['Tanggal','Asal','Tujuan','Nominal','Operator'],transfers.map(t=>[esc(t.tanggal),esc(t.asal),esc(t.tujuan),money(t.jumlah),esc(t.operator)]))+'</details>';
   const returnHtml='<h3>Penggantian uang aktual</h3><p>Hanya catat uang yang benar-benar sudah diterima. Kas buku sudah memuat selisih ini; tidak dibuat jurnal penerimaan baru.</p><div class="no-print"><label>Lokasi penerima</label><select id="qardh-back-loc"><option value="">Pilih lokasi</option>'+locOpts+'</select><label>Nominal diterima</label><input id="qardh-back-amount" type="number" min="1"><label>Catatan / bukti</label><input id="qardh-back-note" type="text"><button class="btn primary sm" onclick="FinanceAudit.returnQardh(this)">Catat penggantian</button></div>';
-  const qHtml=qard.length?'<h3>Qardh Al Hasan · Penyelesaian selisih kas</h3>'+tbl(['Uraian','Nilai'],[['Penanggung jawab','Sukamto'],['Acuan selisih',money(start)],['Penyelesaian terverifikasi',money(settled)],['Sisa acuan',money(start-settled)],['Margin','0%'],['Tenor','Tidak ditentukan']])+'<p>Catatan rekonsiliasi di luar jurnal; bukan piutang yang sudah diakui atau laba BMT.</p><details><summary>Riwayat penyelesaian</summary>'+tbl(['Tanggal','Jenis','Catatan','Nilai','Operator'],qard.map(a=>[esc(a.tanggal),esc(a.jenis),esc(a.catatan),money(a.jumlah),esc(a.operator)]).concat(returns.map(a=>[esc(a.tanggal),'Penggantian aktual',esc(a.lokasi+' · '+a.catatan),money(a.jumlah),esc(a.operator)])))+'</details>':'<p>Belum ada catatan Qardh pada cutoff ini.</p>';
+  const qHtml=qard.length?'<h3>Qardh Al Hasan · Penyelesaian selisih kas</h3>'+tbl(['Uraian','Nilai'],[['Penanggung jawab','Sukamto'],['Acuan selisih',money(start)],['Penyelesaian terverifikasi',money(settled)],['Sisa acuan',money(start-settled)],['Margin','0%'],['Tenor','Tidak ditentukan']])+'<p>Penelusuran transaksi oleh Pak Kamto masih berlangsung. Posting piutang dan form penggantian ditunda. Nilai acuan bukan piutang resmi.</p><details><summary>Riwayat penyelesaian</summary>'+tbl(['Tanggal','Jenis','Catatan','Nilai','Operator'],qard.map(a=>[esc(a.tanggal),esc(a.jenis),esc(a.catatan),money(a.jumlah),esc(a.operator)]).concat(returns.map(a=>[esc(a.tanggal),'Penggantian aktual',esc(a.lokasi+' · '+a.catatan),money(a.jumlah),esc(a.operator)])))+'</details>':'<p>Belum ada catatan Qardh pada cutoff ini.</p>';
   if(mode==='bmt'){el.innerHTML=akbarHtml+qHtml;return;}
   if(mode==='akbar'){el.innerHTML=akbarHtml;return;}
-  if(mode==='transfer'){el.innerHTML=transferHtml;return;}
-  if(mode==='qardh'){el.innerHTML=qHtml+(qard.length?returnHtml+'<div class="ku-form no-print"><label>Catatan perkembangan</label><textarea id="qardh-note" rows="3"></textarea><button class="btn primary" onclick="FinanceAudit.saveQardhNote(this)">Simpan catatan</button></div>':'');return;}
-  el.innerHTML='<h3>Posisi kas per lokasi · '+esc(end)+'</h3><p>Saldo dasar terakhir + mutasi yang sudah ditautkan setelah tanggal dasar. Bukan konfirmasi ulang saldo fisik.</p>'+tbl(['Lokasi','COA','Posisi dasar','Tanggal dasar','Estimasi berjalan','Status'],position.map(a=>[esc(a.label),esc(({'Kas tunai bendahara':'1-110','BJBS':'1-131','BSI':'1-132','BCA':'1-133','Kas dipegang Setyo':'1-134','Kas dipegang Akbar':'1-135'}[a.label]||D.kas.find(k=>Number(k.id)===Number(a.kas_id))?.kode_coa||'—')),a.jumlah===null?'—':money(a.jumlah),esc(a.tanggal),a.estimate===null?'—':money(a.estimate),esc((a.terkonfirmasi?'Dasar dikonfirmasi':'Dasar belum dikonfirmasi')+(a.same?' · mutasi tanggal dasar perlu cek':'')+(a.changes?' · '+a.changes+' mutasi':'') )]))+
-   '<p>Jumlah posisi lokasi: <b>'+money(position.reduce((n,a)=>n+num(a.estimate),0))+'</b>. Mutasi belum dialokasikan: '+unlinked.length+' (neto '+money(unlinked.reduce((n,m)=>n+signed(m),0))+').</p>'+
-   '<details><summary>Alokasikan mutasi belum terpetakan</summary>'+unlinked.map(m=>'<div style="padding:8px 0;border-bottom:1px solid #ddd"><div>'+esc(m.tanggal)+' · #'+Number(m.id)+' · '+esc(m.keterangan)+' · '+money(signed(m))+'</div><select id="loc-'+Number(m.id)+'"><option value="">Pilih lokasi</option>'+position.filter(a=>Number(a.kas_id)===Number(m.kas_id)&&a.tanggal<m.tanggal).map(a=>'<option value="'+esc(a.label)+'">'+esc(a.label)+'</option>').join('')+'</select> <button class="btn secondary sm" onclick="FinanceAudit.allocateLocation('+Number(m.id)+',this)">Tautkan</button></div>').join('')+'</details><p class="ku-muted">COA lokasi baru disiapkan; saldo buku masih dalam 1-101 sampai reklasifikasi diverifikasi.</p>';
+  if(mode==='transfer'){el.innerHTML='<p>Transfer lokasi sekarang menggunakan transfer antar akun di atas; jurnal dan mutasi kedua kas dibuat sekaligus.</p>';return;}
+  if(mode==='qardh'){el.innerHTML=qHtml+(qard.length?'<div class="ku-form no-print"><label>Catatan perkembangan</label><textarea id="qardh-note" rows="3"></textarea><button class="btn primary" onclick="FinanceAudit.saveQardhNote(this)">Simpan catatan</button></div>':'');return;}
+  const model=ledger(Number(end.slice(0,4)),end);
+  const act=D.kas.filter(k=>!inactiveKas.has(Number(k.id)));
+  const byId=new Map(position.map(a=>[Number(locMap[a.label]||a.kas_id),a]));
+  const nrows=act.map(k=>{
+   const id=Number(k.id),a=byId.get(id),book=model.balances.get(k.kode_coa)||0,actual=id===1?0:(a?.estimate??null);
+   const actions=(id!==1&&[9,11,14,15,16,17,18,19,20].includes(id)?'<button class="btn blue sm" onclick="openModalMutasiKas('+id+')">Mutasi</button> ':'')+'<button class="btn secondary sm" onclick="bukaRiwayatKas('+id+')">Riwayat</button> '+(id!==1?'<button class="btn secondary sm" onclick="openModalKas('+id+')">Edit</button>':'');
+   return {book,actual,row:[esc(k.kode_coa),esc(id===1?'Kas Utama – belum teralokasi':k.nama)+(id===1?'<div class="ku-muted">Penelusuran selisih; bukan lokasi fisik.</div>':a?'<div class="ku-muted">Dasar '+esc(a.tanggal)+(a.same?' · cek mutasi tanggal dasar':'')+'</div>':'<div class="ku-muted">Belum ada posisi aktual</div>'),money(book),actual===null?'—':money(actual),actual===null?'—':money(book-actual),actions]};
+  });
+  const btot=nrows.reduce((n,r)=>n+r.book,0),atot=nrows.reduce((n,r)=>n+(r.actual??0),0);
+  el.innerHTML='<p>Per '+esc(end)+' · saldo buku dari jurnal posted. Aktual adalah estimasi dari konfirmasi terakhir dan mutasi tercatat; belum merupakan hitung fisik ulang.</p>'+tbl(['COA','Nama Kas','Saldo Buku','Aktual','Selisih','Aksi'],nrows.map(r=>r.row).concat([['TOTAL','Kas aktif',money(btot),money(atot),money(btot-atot),'']]))+
+  '<p class="ku-muted">Total aktual hanya mencakup lokasi yang memiliki dasar konfirmasi. Selisih masih sementara apabila ada posisi belum dikonfirmasi. Mutasi kas gabungan belum teralokasi: '+unlinked.length+'.</p>'+
+  (unlinked.length?'<details><summary>Mutasi Kas Utama belum teralokasi (perlu penelusuran)</summary>'+tbl(['Tanggal','Keterangan','Nominal'],unlinked.map(m=>[esc(m.tanggal),esc(m.keterangan),money(signed(m))]))+'</details>':'')+
+  '<details><summary>Arsip kas nonaktif</summary>'+tbl(['COA','Nama','Saldo tabel'],D.kas.filter(k=>inactiveKas.has(Number(k.id))).map(k=>[esc(k.kode_coa),esc(k.nama),money(k.saldo)]))+'</details>';
  }catch(e){if(el.isConnected)el.textContent='Posisi kas belum dapat dimuat: '+e.message;}
 }
 function refreshLocationPanel(){
