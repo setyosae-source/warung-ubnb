@@ -1,7 +1,7 @@
 /* Keuangan UBNB - reconciliation and posted-journal reports, 2026-11-28. */
 (function(){
 'use strict';
-const version='2026.11.29-R24';
+const version='2026.11.29-R25';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>Number(v)||0;
 const money=v=>`${num(v)<0?'−':''}Rp ${Math.abs(num(v)).toLocaleString('id-ID')}`;
@@ -397,7 +397,7 @@ async function lokasiPanel(el,end,mode){
    financeFetchAll(sb.from('ku_qardh_pengembalian').select('*').lte('tanggal',end).order('created_at'))
   ]);
   if(!el.isConnected)return;
-  const latest=new Map();for(const a of snap){if(!latest.has(a.label))latest.set(a.label,a);}
+  const latest=new Map();const inactiveKas=new Set((D.kas||[]).filter(k=>/TIDAK AKTIF|TIDAK DIGUNAKAN/i.test(k.keterangan||'')).map(k=>Number(k.id)));for(const a of snap){if(inactiveKas.has(Number(a.kas_id)))continue;if(!latest.has(a.label))latest.set(a.label,a);}
   const linked=new Map(links.map(l=>[Number(l.mutasi_id),l.lokasi]));
   const signed=m=>m.tipe==='masuk'?num(m.jumlah):m.tipe==='keluar'?-num(m.jumlah):0;
   const position=[...latest.values()].map(a=>{
