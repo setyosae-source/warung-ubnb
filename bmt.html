@@ -1109,7 +1109,7 @@ table.ppr-angs tr.tot td{font-weight:bold;background:#e8f5e9;border-top:2px soli
         </select>
       </div>
     </div>
-    <div class="fg"><label>Kas Pencairan</label><select id="b-kas-id" disabled><option value="1" selected>Kas Utama (gabungan seluruh usaha)</option></select></div>
+    <div class="fg"><label>Kas Pencairan</label><select id="b-kas-id" required><option value="">Pilih kas pembayaran</option></select></div><div class="fg"><label>Kas penerima uang muka (jika ada DP)</label><select id="b-kas-dp"><option value="">Pilih jika menerima DP</option></select></div>
     <div class="fg"><label>Keterangan</label><input type="text" id="b-ket" placeholder="Opsional"></div>
     <button class="btn primary full" onclick="simpanBaru()">💾 Simpan Akad</button>
     <div id="b-alert" class="alert"></div>
@@ -1173,8 +1173,7 @@ table.ppr-angs tr.tot td{font-weight:bold;background:#e8f5e9;border-top:2px soli
 
     <div class="two-col">
       <div class="fg"><label>Kas Penerima</label>
-        <input type="hidden" id="pay-kas" value="1">
-        <div style="padding:8px 10px;background:var(--HL);border:1.5px solid var(--H3);border-radius:var(--rs);font-size:13px;color:var(--H2);font-weight:600">🏦 Kas Utama (gabungan seluruh usaha)</div>
+        <select id="pay-kas" required><option value="">Pilih kas penerima</option></select>
       </div>
       <div class="fg"><label>Status</label>
         <select id="pay-status">
@@ -1872,7 +1871,9 @@ async function loadPemodal(){
 // KAS
 function isiKasDropdown(){
   const opts=aKas.filter(k=>Number(k.id)===1).map(k=>`<option value="1" selected>${k.nama} (${fmtRb(k.saldo)})</option>`).join('');
-  ['pay-kas','setor-kas','tarik-kas'].forEach(id=>{const el=document.getElementById(id);if(el)el.innerHTML=opts;});
+  ['setor-kas','tarik-kas'].forEach(id=>{const el=document.getElementById(id);if(el)el.innerHTML=opts;});
+  const allowed=aKas.filter(k=>[1,5,16,17,18,19,20].includes(Number(k.id)));
+  for(const id of ['pay-kas','b-kas-id','b-kas-dp']){const el=document.getElementById(id);if(!el)continue;const prev=el.value;el.replaceChildren(new Option('— Pilih lokasi uang —',''),...allowed.map(k=>new Option(k.nama,k.id)));if(allowed.some(k=>String(k.id)===prev))el.value=prev;}
 }
 async function incrKas(kasId,jumlah,tipe='masuk'){
   if(!kasId)return;
@@ -2811,7 +2812,9 @@ async function simpanBaru(){
   const tglSerah=document.getElementById('b-tgl-serah')?.value||'';
   const caraSerah=document.getElementById('b-cara-serah')?.value||'';
   const caraPembayaran=document.getElementById('b-cara-pembayaran')?.value||'';
-  const kasId=1;
+  const kasId=Number(document.getElementById('b-kas-id').value),dpKas=Number(document.getElementById('b-kas-dp').value)||null;
+  if(!kasId){al('b-alert','Pilih kas pembayaran aktual');return;}
+  if(Number(baruD.uang_muka||0)>0&&!dpKas){al('b-alert','Pilih kas penerima uang muka');return;}
   if(!nama){al('b-alert','Nama wajib diisi');return;}
   if(!tgl){al('b-alert','Tanggal wajib diisi');return;}
   if(!baruD.total_pembiayaan){al('b-alert','Hitung kalkulasi dulu');return;}
@@ -2826,7 +2829,7 @@ async function simpanBaru(){
   const tglPertamaObj=hitungTglAngsuranPertama(tgl,tglRutinVal,modePertama,document.getElementById('b-tgl-pertama-khusus').value);
   const tglPertama=ymd(tglPertamaObj);
   if(!tglPertama){al('b-alert','Tanggal angsuran pertama belum valid. Tanggal pertama harus setelah tanggal akad.');return;}
-  if(baruD.jenis_akad==='Murabahah' && Number(baruD.uang_muka||0)>0 && !confirm('Pastikan uang muka '+rp(baruD.uang_muka)+' sudah benar-benar diterima di Kas Utama pada tanggal akad. Lanjutkan?'))return;
+  if(baruD.jenis_akad==='Murabahah' && Number(baruD.uang_muka||0)>0 && !confirm('Pastikan uang muka '+rp(baruD.uang_muka)+' sudah benar-benar diterima di '+(aKas.find(k=>Number(k.id)===dpKas)?.nama||'kas terpilih')+' pada tanggal akad. Lanjutkan?'))return;
   let ijarahMulai=null,ijarahAkhir=null;
   if(baruD.jenis_akad==='Ijarah'){
     ijarahMulai=prompt('Awal masa manfaat sewa (YYYY-MM-DD)',tgl);
@@ -2838,7 +2841,7 @@ async function simpanBaru(){
     if(!confirm('Konfirmasi pencairan aktual '+rp(baruD.harga_beli)+' dan masa manfaat '+ijarahMulai+' sampai '+ijarahAkhir+'?'))return;
   }
   const{data:res,error}=await sb.from('bmt_akad').insert([{
-    no_akad:noAkad,nama_jamaah:nama,kelompok,kas_pencairan_id:kasId,posting_margin_dp:baruD.jenis_akad==='Murabahah',ijarah_mulai:ijarahMulai,ijarah_akhir:ijarahAkhir,
+    no_akad:noAkad,nama_jamaah:nama,kelompok,kas_pencairan_id:kasId,kas_dp_id:dpKas,posting_margin_dp:baruD.jenis_akad==='Murabahah',ijarah_mulai:ijarahMulai,ijarah_akhir:ijarahAkhir,
     anggota_id:anggotaId?parseInt(anggotaId):null,
     tanggal_akad:tgl,jenis_akad:baruD.jenis_akad,objek_pembiayaan:objek,
     tgl_perolehan_barang:baruD.jenis_akad==='Murabahah'?tglPerolehan:null,
@@ -2870,7 +2873,7 @@ async function simpanBaru(){
 }
 
 // ANGSURAN
-const KAS_BMT_ID=1; // BMT memakai Kas Utama gabungan seluruh usaha
+// Kas penerima angsuran dipilih sesuai lokasi uang aktual.
 function searchPayAkad(q){
   const ql=(q||'').toLowerCase();
   const aktif=aAkad.filter(a=>a.status==='Belum Lunas'&&(!ql||(a.nama_jamaah||'').toLowerCase().includes(ql)||(a.no_akad||'').toLowerCase().includes(ql)));
@@ -3032,6 +3035,8 @@ async function simpanEditAngsuran(){
   if(_detailAkadId===_editAngsAkadId)lihatDetail(_editAngsAkadId);
 }
 async function simpanAngsuran(){
+  const selectedKas=Number(document.getElementById('pay-kas').value);
+  if(!selectedKas){al('pay-alert','Pilih kas penerima pembayaran');return;}
   const akadId=parseInt(document.getElementById('pay-akad-id').value)||0;
   const tgl=document.getElementById('pay-tgl').value;
   const jumlah=parseFloat(document.getElementById('pay-jumlah').value)||0;
@@ -3052,23 +3057,10 @@ async function simpanAngsuran(){
   if(kelebihan>0 && !confirm('Kelebihan '+rp(kelebihan)+' akan menjadi keuntungan UBNB dan tidak dikembalikan. Pastikan nasabah menyetujui. Lanjutkan?')){btn.disabled=false;btn.innerHTML='💳 Simpan Pembayaran';return;}
   const{error}=await sb.from('bmt_angsuran').insert([{
     akad_id:akadId,tanggal:tgl,jumlah,pokok,margin,
-    catatan:ket||null,kas_id:KAS_BMT_ID,operator:CU.username,posting_atomik:atomik,kelebihan
+    catatan:ket||null,kas_id:selectedKas,operator:CU.username,posting_atomik:atomik,kelebihan
   }]);
   btn.disabled=false;btn.innerHTML='💳 Simpan Pembayaran';
   if(error){al('pay-alert','Gagal: '+error.message);return;}
-  if(!atomik){
-  // Update status lunas jika sisa ≈ 0
-  // Cek lunas: total sisa kewajiban setelah bayar <= 1000
-  const totalSisaSetelah=Math.max(0,(window._paySisaPokok+window._paySisaMargin)-jumlah);
-  if(totalSisaSetelah<=1000)await sb.from('bmt_akad').update({status:'Lunas'}).eq('id',akadId);
-  // Kas mutasi — masuk ke Kas Utama (gabungan seluruh usaha)
-  await sb.from('kas_mutasi').insert([{
-    kas_id:KAS_BMT_ID,tipe:'masuk',kategori:'angsuran',
-    jumlah,tanggal:tgl,
-    keterangan:'Angsuran: '+a.nama_jamaah+' ('+a.no_akad+')',
-    operator:CU.username
-  }]);
-  }
   toast('✅ Angsuran berhasil disimpan!');
   // Reset form
   document.getElementById('pay-akad-search').value='';
@@ -3076,7 +3068,7 @@ async function simpanAngsuran(){
   document.getElementById('pay-preview').style.display='none';
   document.getElementById('pay-breakdown-box').style.display='none';
   document.getElementById('pay-jumlah').value='';
-  document.getElementById('pay-catatan').value='';
+  document.getElementById('pay-catatan').value='';document.getElementById('pay-kas').value='';
   document.getElementById('btn-bayar').disabled=true;
   document.getElementById('pay-riwayat-wrap').innerHTML='';
   window._payAkad=null;window._payAngs=null;window._paySisaPokok=null;window._paySisaMargin=null;
