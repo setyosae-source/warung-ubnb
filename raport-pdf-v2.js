@@ -1,4 +1,4 @@
-/* Raport resmi UBNB - renderer v1, consumes validated published snapshot. */
+/* Raport resmi UBNB - renderer v2, consumes validated published snapshot. */
 (function(root){
 'use strict';
 const colors={H:[183,225,161],I:[255,241,155],S:[255,197,140],T:[248,181,194]};
@@ -22,7 +22,22 @@ function render(snapshot,JsPDF=root.jspdf?.jsPDF){
  doc.setFontSize(15);doc.setFont('helvetica','bold');doc.text(sym?'RAPORT KBM':'RAPORT KETERTIBAN KELUARGA',W/2,y,{align:'center'});y+=6;doc.setFontSize(10);doc.text('PPG DESA PERWIRA',W/2,y,{align:'center'});y+=6;
  text('Periode: '+fmt(start)+' - '+fmt(end));if(!sym)text('Keluarga: '+name+' | Kelompok: '+group);
  if(!sym){text('A. PERFORMA KEHADIRAN ORANG TUA',11,true);
- for(const p of snapshot.parents||[]){space(23);text(p.name,10,true);const events=(p.events||[]).filter(e=>e.date>=start&&e.date<=end).sort((a,b)=>a.date.localeCompare(b.date));const c=counts(events.map(e=>status(e.status)));table({head:[['Hari','Tgl','Acara','H','I','S','TK','%']],body:events.map(e=>[days[day(e.date)],fmt(e.date),e.shortName||e.name,...['H','I','S','T'].map(v=>status(e.status)===v?'1':''),'']),foot:[['Total','',c.n+' acara',c.H,c.I,c.S,c.T,c.pct]],footStyles:{fillColor:[240,240,240],textColor:[20,20,20]},columnStyles:{0:{cellWidth:25},1:{cellWidth:29},2:{cellWidth:143},3:{cellWidth:16,halign:'center'},4:{cellWidth:16,halign:'center'},5:{cellWidth:16,halign:'center'},6:{cellWidth:16,halign:'center'},7:{cellWidth:16,halign:'center'}}});}}
+ const parents=(snapshot.parents||[]).map(p=>({...p,events:(p.events||[]).filter(e=>e.date>=start&&e.date<=end)}));
+ const eventKey=e=>String(e.id??(e.date+'|'+e.name));
+ const all=[...new Map(parents.flatMap(p=>p.events.map(e=>[eventKey(e),e]))).values()].sort((a,b)=>a.date.localeCompare(b.date)||String(a.id??a.name).localeCompare(String(b.id??b.name),undefined,{numeric:true}));
+ const short=e=>String(e.shortName||e.name||'Acara').replace(/Penyampaian HASDA Bulan .*/i,'HASDA').replace(/Sambung/gi,'Samb.').replace(/Kelompok/gi,'Klp.').replace(/Musyawarah/gi,'Musy.').replace(/Penerobosan/gi,'Trob.');
+ const maxCols=12;
+ const chunks=all.length?Array.from({length:Math.ceil(all.length/maxCols)},(_,i)=>all.slice(i*maxCols,(i+1)*maxCols)):[[]];
+ for(let idx=0;idx<chunks.length;idx++){
+ const events=chunks[idx],last=idx===chunks.length-1,recapHeaders=['H','I','S','TK','%'];
+ const widths=[10,10,10,11,17],nameWidth=47,available=W-2*M-nameWidth-widths.reduce((x,y)=>x+y,0),eventWidth=events.length?available/events.length:0;
+ const heads=[['Tgl',...events.map(e=>fmt(e.date).slice(0,5)),...recapHeaders.map(x=>({content:x,rowSpan:3,styles:{valign:'middle',halign:'center',fillColor:[238,238,238]}}))],['Hari',...events.map(e=>days[day(e.date)])],['Acara',...events.map(short)]];
+ const body=parents.map(p=>{const map=new Map(p.events.map(e=>[eventKey(e),status(e.status)])),c=counts(p.events.map(e=>status(e.status)));return [p.name,...events.map(e=>{const v=map.get(eventKey(e));return v==='T'?'TK':v||'';}),...(last?[c.H,c.I,c.S,c.T,c.pct]:['','','','',''])];});
+ if(chunks.length>1)text('Bagian '+(idx+1)+'/'+chunks.length+(last?' — rekap seluruh periode':''),8);
+ space(30);
+ table({head:heads,body,showHead:'everyPage',styles:{fontSize:8,cellPadding:.9,halign:'center',valign:'middle',lineWidth:.15,lineColor:[145,145,145],textColor:[20,20,20],overflow:'linebreak'},columnStyles:Object.fromEntries([[0,{cellWidth:nameWidth,halign:'left'}],...events.map((e,i)=>[i+1,{cellWidth:eventWidth}]),...widths.map((w,i)=>[events.length+1+i,{cellWidth:w}])]),didParseCell(h){const c=h.column.index;if(c===0)h.cell.styles.halign='left';if(h.section==='head'&&c>0&&c<=events.length&&[0,6].includes(day(events[c-1].date)))h.cell.styles.fillColor=[225,229,235];if(h.section==='body'){if(c>events.length){h.cell.styles.fillColor=[240,240,240];h.cell.styles.fontStyle='bold';}else if(c>0){const v=h.cell.raw==='TK'?'T':h.cell.raw;if(colors[v])h.cell.styles.fillColor=colors[v];}}}});
+ }
+ }
  text((sym?'':'B. ')+'PERFORMA KEHADIRAN ANAK',11,true);
  for(const child of snapshot.children||[]){space(32);text(child.name+' - '+child.className,10,true);const attendance=child.attendance||{};for(const m of [...new Set(ds.map(d=>d.slice(0,7)))]){const dd=ds.filter(d=>d.startsWith(m));space(28);text(month(m),9,true);const width=(W-2*M-18)/dd.length;table({head:[['Tgl',...dd.map(d=>d.slice(8))],['Hari',...dd.map(d=>days[day(d)][0])]],body:[['KBM',...dd.map(d=>Object.hasOwn(attendance,d)?status(attendance[d]):'')]],styles:{fontSize:8,cellPadding:.8,halign:'center',lineWidth:.15,lineColor:[145,145,145],textColor:[20,20,20]},columnStyles:Object.fromEntries([[0,{cellWidth:18,halign:'left'}],...dd.map((d,i)=>[i+1,{cellWidth:width}])]),didParseCell(h){if(h.column.index===0)return;const d=dd[h.column.index-1];if(h.section==='head'&&[0,6].includes(day(d)))h.cell.styles.fillColor=[225,229,235];if(h.section==='body'&&colors[h.cell.raw])h.cell.styles.fillColor=colors[h.cell.raw];}});}
  const c=counts(ds.filter(d=>Object.hasOwn(attendance,d)).map(d=>status(attendance[d])));text('Wajib: '+c.n+'    H: '+c.H+'    I: '+c.I+'    S: '+c.S+'    T: '+c.T+'    Kehadiran: '+c.pct,10,true);}
