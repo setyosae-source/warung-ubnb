@@ -1869,6 +1869,11 @@ async function loadPemodal(){
 }
 
 // KAS
+function pilihKasBmtAktual(label){
+ const allowed=aKas.filter(k=>[1,5,16,17,18,19,20].includes(Number(k.id)));
+ const choice=prompt(label+'\n'+allowed.map((k,i)=>(i+1)+'. '+k.nama).join('\n'));if(choice===null)return null;
+ const selected=allowed[Number(choice)-1];if(!selected){toast('Pilihan kas tidak valid',true);return null;}return selected;
+}
 function isiKasDropdown(){
   const opts=aKas.filter(k=>Number(k.id)===1).map(k=>`<option value="1" selected>${k.nama} (${fmtRb(k.saldo)})</option>`).join('');
   
@@ -4643,15 +4648,17 @@ async function simpanKonfirmasiBH(){
   const bhId=parseInt(document.getElementById('bayar-bh-id').value)||0;
   const tgl=document.getElementById('bayar-tgl').value;
   if(!tgl){toast('Tanggal wajib diisi',true);return;}
-  const{error}=await sb.from('bmt_penyertaan_bh_eksternal').update({sudah_dibayar:true,tgl_bayar_mitra:tgl,catatan_bayar:document.getElementById('bayar-catatan').value.trim(),dikonfirmasi_oleh:CU.username,tgl_konfirmasi:new Date().toISOString()}).eq('id',bhId);
+  const kas=pilihKasBmtAktual('Pilih kas pembayaran mitra');if(!kas)return;
+  const{error}=await sb.from('bmt_penyertaan_bh_eksternal').update({kas_id:kas.id,sudah_dibayar:true,tgl_bayar_mitra:tgl,catatan_bayar:document.getElementById('bayar-catatan').value.trim(),dikonfirmasi_oleh:CU.username,tgl_konfirmasi:new Date().toISOString()}).eq('id',bhId);
   if(error){toast('Gagal: '+error.message,true);return;}
-  toast('✅ Pembayaran BH dikonfirmasi!');closeModal('modal-bayar-bh');await loadPemodal();renderPmdStats();renderPmdBH();renderPmdSemua();renderDashboard();
+  toast('✅ Pembayaran BH dikonfirmasi!');closeModal('modal-bayar-bh');await loadAll();await loadPemodal();renderPmdStats();renderPmdBH();renderPmdSemua();renderDashboard();
 }
 async function bayarBHInternal(bhId){
-  if(!confirm('Pastikan pembayaran benar-benar telah dilakukan dari Kas Utama. Sistem akan mencatat pengeluaran kas dan jurnal. Lanjutkan?'))return;
-  const{error}=await sb.from('ubnb_modal_bagi_hasil').update({sudah_dibayar:true,tgl_bayar:today()}).eq('id',bhId);
+  const kas=pilihKasBmtAktual('Pilih kas pembayaran bagi hasil');if(!kas)return;
+  if(!confirm('Pastikan pembayaran benar-benar telah dilakukan dari '+kas.nama+'. Sistem akan mencatat pengeluaran kas dan jurnal. Lanjutkan?'))return;
+  const{error}=await sb.from('ubnb_modal_bagi_hasil').update({kas_id:kas.id,sudah_dibayar:true,tgl_bayar:today()}).eq('id',bhId);
   if(error){toast('Gagal: '+error.message,true);return;}
-  toast('✅ BH ditandai lunas!');await loadPemodal();renderPmdStats();renderPmdBH();
+  toast('✅ BH ditandai lunas!');await loadAll();await loadPemodal();renderPmdStats();renderPmdBH();renderDashboard();
 }
 
 // PEMODAL — FORM TAMBAH
@@ -4673,16 +4680,17 @@ async function simpanPenyertaanPenuh(){
   if(jenis==='internal'&&!anggotaId){toast('Pilih anggota dulu',true);return;}
   if(jenis==='eksternal'&&!mitraId){toast('Pilih mitra dulu',true);return;}
   if(jenis!=='internal'){toast('Penyertaan eksternal umum belum didukung distribusi otomatis',true);return;}
-  if(!confirm('Konfirmasi dana modal '+rp(modal)+' benar-benar sudah diterima di Kas Utama pada '+tglMulai+'?'))return;
+  const kas=pilihKasBmtAktual('Pilih kas penerima setoran modal');if(!kas)return;
+  if(!confirm('Konfirmasi dana modal '+rp(modal)+' benar-benar sudah diterima di '+kas.nama+' pada '+tglMulai+'?'))return;
   let error=null;
   if(jenis==='internal'){
     const noP=nextNoPenyertaan('MP',aPenyertaanInternal);
-    ({error}=await sb.from('ubnb_modal_penyertaan').insert([{no_penyertaan:noP,anggota_id:anggotaId,jenis:'penuh',jumlah_modal:modal,nisbah_anggota:nisbahA,nisbah_ubnb:100-nisbahA,tgl_mulai:tglMulai,tgl_jatuh_tempo:tglJT||null,status:'aktif',total_bagi_hasil:0,catatan,operator:CU.username}]));
+    ({error}=await sb.from('ubnb_modal_penyertaan').insert([{kas_id:kas.id,no_penyertaan:noP,anggota_id:anggotaId,jenis:'penuh',jumlah_modal:modal,nisbah_anggota:nisbahA,nisbah_ubnb:100-nisbahA,tgl_mulai:tglMulai,tgl_jatuh_tempo:tglJT||null,status:'aktif',total_bagi_hasil:0,catatan,operator:CU.username}]));
   }else{
     const noP=nextNoPenyertaan('PE',aPenyertaanEksternal);
     const msPerMonth=1000*60*60*24*(365.2425/12);
     const jangka=tglJT?Math.max(1,Math.round((new Date(tglJT+'T00:00:00')-new Date(tglMulai+'T00:00:00'))/msPerMonth)):null;
-    ({error}=await sb.from('bmt_penyertaan_eksternal').insert([{no_penyertaan:noP,mitra_id:mitraId,jenis_penyertaan:'penuh',akad_ids:null,akad_nos:null,jumlah_modal:modal,jenis_akad:null,tgl_mulai:tglMulai,tgl_jatuh_tempo:tglJT||null,jangka_bulan:jangka,nisbah_ubnb_pct:100-nisbahA,nisbah_mitra_pct:nisbahA,mekanisme_bayar:'periodik',status:'aktif',catatan,operator:CU.username}]));
+    ({error}=await sb.from('bmt_penyertaan_eksternal').insert([{kas_id:kas.id,no_penyertaan:noP,mitra_id:mitraId,jenis_penyertaan:'penuh',akad_ids:null,akad_nos:null,jumlah_modal:modal,jenis_akad:null,tgl_mulai:tglMulai,tgl_jatuh_tempo:tglJT||null,jangka_bulan:jangka,nisbah_ubnb_pct:100-nisbahA,nisbah_mitra_pct:nisbahA,mekanisme_bayar:'periodik',status:'aktif',catatan,operator:CU.username}]));
   }
   if(error){toast('Gagal: '+error.message,true);return;}
   toast('✅ Penyertaan Penuh berhasil disimpan!');closeModal('modal-penyertaan-penuh');
@@ -4728,19 +4736,20 @@ async function simpanPenyertaanSpesifik(){
   if(jenis==='eksternal'&&!mitraId){toast('Pilih mitra dulu',true);return;}
   if(!_akadTerpilihPS.length){toast('Pilih minimal 1 akad',true);return;}
   if(jenis==='internal'){toast('Penyertaan spesifik internal belum didukung otomatisasi',true);return;}
-  if(!confirm('Konfirmasi dana modal '+rp(modal)+' benar-benar sudah diterima di Kas Utama pada '+tglMulai+'?'))return;
+  const kas=pilihKasBmtAktual('Pilih kas penerima setoran modal');if(!kas)return;
+  if(!confirm('Konfirmasi dana modal '+rp(modal)+' benar-benar sudah diterima di '+kas.nama+' pada '+tglMulai+'?'))return;
   const akadObjs=aAkad.filter(a=>_akadTerpilihPS.includes(a.id));
   const akadNos=akadObjs.map(a=>a.no_akad);
   const tglJT=new Date(tglMulai);tglJT.setMonth(tglJT.getMonth()+jangka);
   if(jenis==='internal'){
     const noP=nextNoPenyertaan('MP',aPenyertaanInternal);
-    const{error}=await sb.from('ubnb_modal_penyertaan').insert([{no_penyertaan:noP,anggota_id:anggotaId,jenis:'spesifik',akad_id:_akadTerpilihPS[0],akad_no:akadNos.join(', '),jumlah_modal:modal,nisbah_anggota:nisbahM,nisbah_ubnb:100-nisbahM,tgl_mulai:tglMulai,tgl_jatuh_tempo:tglJT.toISOString().slice(0,10),status:'aktif',total_bagi_hasil:0,catatan,operator:CU.username}]);
+    const{error}=await sb.from('ubnb_modal_penyertaan').insert([{kas_id:kas.id,no_penyertaan:noP,anggota_id:anggotaId,jenis:'spesifik',akad_id:_akadTerpilihPS[0],akad_no:akadNos.join(', '),jumlah_modal:modal,nisbah_anggota:nisbahM,nisbah_ubnb:100-nisbahM,tgl_mulai:tglMulai,tgl_jatuh_tempo:tglJT.toISOString().slice(0,10),status:'aktif',total_bagi_hasil:0,catatan,operator:CU.username}]);
     if(error){toast('Gagal: '+error.message,true);return;}
   }else{
     const noP=nextNoPenyertaan('PE',aPenyertaanEksternal);
     const ujroh=Math.round(modal*(nisbahM/100));
     const bhU=Math.round(modal*((100-nisbahM)/100));
-    const{error}=await sb.from('bmt_penyertaan_eksternal').insert([{no_penyertaan:noP,mitra_id:mitraId,jenis_penyertaan:'spesifik',akad_ids:_akadTerpilihPS,akad_nos:akadNos,jumlah_modal:modal,jenis_akad:jenisAkad,tgl_mulai:tglMulai,tgl_jatuh_tempo:tglJT.toISOString().slice(0,10),jangka_bulan:jangka,total_ujroh:ujroh,ujroh_per_bulan:Math.round(ujroh/jangka),nisbah_ubnb_pct:100-nisbahM,nisbah_mitra_pct:nisbahM,bh_ubnb_total:bhU,bh_mitra_total:ujroh,bh_ubnb_perbulan:Math.round(bhU/jangka),bh_mitra_perbulan:Math.round(ujroh/jangka),margin_modal_pct:nisbahM,mekanisme_bayar:'per_angsuran',status:'aktif',catatan,operator:CU.username}]);
+    const{error}=await sb.from('bmt_penyertaan_eksternal').insert([{kas_id:kas.id,no_penyertaan:noP,mitra_id:mitraId,jenis_penyertaan:'spesifik',akad_ids:_akadTerpilihPS,akad_nos:akadNos,jumlah_modal:modal,jenis_akad:jenisAkad,tgl_mulai:tglMulai,tgl_jatuh_tempo:tglJT.toISOString().slice(0,10),jangka_bulan:jangka,total_ujroh:ujroh,ujroh_per_bulan:Math.round(ujroh/jangka),nisbah_ubnb_pct:100-nisbahM,nisbah_mitra_pct:nisbahM,bh_ubnb_total:bhU,bh_mitra_total:ujroh,bh_ubnb_perbulan:Math.round(bhU/jangka),bh_mitra_perbulan:Math.round(ujroh/jangka),margin_modal_pct:nisbahM,mekanisme_bayar:'per_angsuran',status:'aktif',catatan,operator:CU.username}]);
     if(error){toast('Gagal: '+error.message,true);return;}
   }
   toast('✅ Penyertaan Spesifik berhasil disimpan!');_akadTerpilihPS=[];closeModal('modal-penyertaan-spesifik');
@@ -5273,9 +5282,10 @@ async function bmtKembalikanModal(id,btn){
  if(btn.disabled)return;const p=aPenyertaanInternal.find(x=>x.id===id);if(!p)return;
  const tanggal=prompt('Tanggal pengembalian aktual (YYYY-MM-DD)',new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}));if(!tanggal)return;
  const bukti=prompt('Nomor bukti pembayaran aktual');if(!bukti)return;
- if(!confirm('Konfirmasi modal '+rp(p.jumlah_modal)+' sudah benar-benar dikembalikan dari Kas Utama? Sistem akan mencatat jurnal dan kas.'))return;
+ const kas=pilihKasBmtAktual('Pilih kas pengembalian modal');if(!kas)return;
+ if(!confirm('Konfirmasi modal '+rp(p.jumlah_modal)+' sudah benar-benar dikembalikan dari '+kas.nama+'? Sistem akan mencatat jurnal dan kas.'))return;
  btn.disabled=true;
- try{const {error}=await sb.rpc('bmt_modal_kembali_v1',{p_id:id,p_tanggal:tanggal,p_bukti:bukti});if(error)throw error;toast('Pengembalian modal tercatat');closeModal('modal-detail-penyertaan');await loadAll();renderDashboard();renderPmdStats();renderPmdSemua();renderPmdPenuh();}catch(e){toast('Pengembalian: '+e.message,true);}finally{btn.disabled=false;}
+ try{const {error}=await sb.rpc('bmt_modal_kembali_v2',{p_id:id,p_tanggal:tanggal,p_bukti:bukti,p_kas:kas.id});if(error)throw error;toast('Pengembalian modal tercatat');closeModal('modal-detail-penyertaan');await loadAll();renderDashboard();renderPmdStats();renderPmdSemua();renderPmdPenuh();}catch(e){toast('Pengembalian: '+e.message,true);}finally{btn.disabled=false;}
 }
 function bukaDetailPenyertaan(tipe, id){
   let p, mitra=null, bhList=[], judulBadge='', warna='var(--E)';
