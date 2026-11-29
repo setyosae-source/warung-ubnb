@@ -1,7 +1,7 @@
 /* Keuangan UBNB - reconciliation and posted-journal reports, 2026-11-28. */
 (function(){
 'use strict';
-const version='2026.11.29-R26';
+const version='2026.11.29-R27';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>Number(v)||0;
 const money=v=>`${num(v)<0?'−':''}Rp ${Math.abs(num(v)).toLocaleString('id-ID')}`;
@@ -400,9 +400,9 @@ async function lokasiPanel(el,end,mode){
   const latest=new Map();const inactiveKas=new Set((D.kas||[]).filter(k=>/TIDAK AKTIF|TIDAK DIGUNAKAN/i.test(k.keterangan||'')).map(k=>Number(k.id)));for(const a of snap){if(inactiveKas.has(Number(a.kas_id)))continue;if(!latest.has(a.label))latest.set(a.label,a);}
   const linked=new Map(links.map(l=>[Number(l.mutasi_id),l.lokasi]));
   const signed=m=>m.tipe==='masuk'?num(m.jumlah):m.tipe==='keluar'?-num(m.jumlah):0;
-  const locMap={'Kas tunai bendahara':15,'BJBS':16,'BSI':17,'BCA':18,'Kas dipegang Setyo':19,'Kas dipegang Akbar':20};
+  const locMap={'Kas tunai bendahara':1,'BJBS':16,'BSI':17,'BCA':18,'Kas dipegang Setyo':19,'Kas dipegang Akbar':20};
   const physical=m=>!['kas_reklas','kas_koreksi'].includes(m.ref_type);
-  const direct=(a,m)=>Number(m.kas_id)===Number(locMap[a.label]||a.kas_id)&&Number(m.kas_id)!==1;
+  const direct=(a,m)=>Number(m.kas_id)===Number(locMap[a.label]||a.kas_id)&&(Number(m.kas_id)!==1||(a.label==='Kas tunai bendahara'&&!linked.has(Number(m.id))&&['kas_umum','transfer_v2'].includes(m.ref_type)));
   const belongs=(a,m)=>physical(m)&&(linked.get(Number(m.id))===a.label||direct(a,m));
   const position=[...latest.values()].map(a=>{
    const after=muts.filter(m=>belongs(a,m)&&m.tanggal>a.tanggal);
@@ -411,7 +411,7 @@ async function lokasiPanel(el,end,mode){
    const trAfter=tr.filter(t=>t.tanggal>a.tanggal),backAfter=back.filter(t=>t.tanggal>a.tanggal);
    return {...a,estimate:a.jumlah===null?null:num(a.jumlah)+after.reduce((n,m)=>n+signed(m),0)+trAfter.reduce((n,t)=>n+(t.tujuan===a.label?num(t.jumlah):-num(t.jumlah)),0)+backAfter.reduce((n,t)=>n+num(t.jumlah),0),same:same.length+tr.filter(t=>t.tanggal===a.tanggal).length+back.filter(t=>t.tanggal===a.tanggal).length,changes:after.length+trAfter.length+backAfter.length};
   });
-  const unlinked=muts.filter(m=>physical(m)&&Number(m.kas_id)===1&&!linked.has(Number(m.id)));
+  const unlinked=muts.filter(m=>physical(m)&&Number(m.kas_id)===1&&!linked.has(Number(m.id))&&!['kas_umum','transfer_v2'].includes(m.ref_type));
   const akbar=position.find(a=>a.label==='Kas dipegang Akbar');
   const start=qard.filter(a=>a.jenis==='awal').reduce((n,a)=>n+num(a.jumlah),0),settled=qard.filter(a=>['penggantian','bukti'].includes(a.jenis)).reduce((n,a)=>n+num(a.jumlah),0)+returns.reduce((n,a)=>n+num(a.jumlah),0);
   const akbarHtml='<h3>Kas Akbar</h3><strong>'+ (akbar?.estimate==null?'Belum tersedia':money(akbar.estimate))+'</strong><p>Posisi dasar '+esc(akbar?.tanggal||'—')+'; perubahan teralokasi sesudah tanggal dasar diperhitungkan. Bukan tambahan kas atau modal BMT.</p>';
@@ -427,9 +427,9 @@ async function lokasiPanel(el,end,mode){
   const act=D.kas.filter(k=>!inactiveKas.has(Number(k.id)));
   const byId=new Map(position.map(a=>[Number(locMap[a.label]||a.kas_id),a]));
   const nrows=act.map(k=>{
-   const id=Number(k.id),a=byId.get(id),book=model.balances.get(k.kode_coa)||0,actual=id===1?0:(a?.estimate??null);
-   const actions=(id!==1&&[9,11,14,15,16,17,18,19,20].includes(id)?'<button class="btn blue sm" onclick="openModalMutasiKas('+id+')">Mutasi</button> ':'')+'<button class="btn secondary sm" onclick="bukaRiwayatKas('+id+')">Riwayat</button> '+(id!==1?'<button class="btn secondary sm" onclick="openModalKas('+id+')">Edit</button>':'');
-   return {book,actual,row:[esc(k.kode_coa),esc(id===1?'Kas Utama – belum teralokasi':k.nama)+(id===1?'<div class="ku-muted">Penelusuran selisih; bukan lokasi fisik.</div>':a?'<div class="ku-muted">Dasar '+esc(a.tanggal)+(a.same?' · cek mutasi tanggal dasar':'')+'</div>':'<div class="ku-muted">Belum ada posisi aktual</div>'),money(book),actual===null?'—':money(actual),actual===null?'—':money(book-actual),actions]};
+   const id=Number(k.id),a=byId.get(id),book=model.balances.get(k.kode_coa)||0,actual=a?.estimate??null;
+   const actions=([1,9,11,14,16,17,18,19,20].includes(id)?'<button class="btn blue sm" onclick="openModalMutasiKas('+id+')">Mutasi</button> ':'')+'<button class="btn secondary sm" onclick="bukaRiwayatKas('+id+')">Riwayat</button> '+(id!==1?'<button class="btn secondary sm" onclick="openModalKas('+id+')">Edit</button>':'');
+   return {book,actual,row:[esc(k.kode_coa),esc(k.nama)+(a?'<div class="ku-muted">Dasar '+esc(a.tanggal)+(a.same?' · cek mutasi tanggal dasar':'')+'</div>':'<div class="ku-muted">Belum ada posisi aktual</div>'),money(book),actual===null?'—':money(actual),actual===null?'—':money(book-actual),actions]};
   });
   const btot=nrows.reduce((n,r)=>n+r.book,0),atot=nrows.reduce((n,r)=>n+(r.actual??0),0);
   el.innerHTML='<p>Per '+esc(end)+' · saldo buku dari jurnal posted. Aktual adalah estimasi dari konfirmasi terakhir dan mutasi tercatat; belum merupakan hitung fisik ulang.</p>'+tbl(['COA','Nama Kas','Saldo Buku','Aktual','Selisih','Aksi'],nrows.map(r=>r.row).concat([['TOTAL','Kas aktif',money(btot),money(atot),money(btot-atot),'']]))+
