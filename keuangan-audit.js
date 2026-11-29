@@ -1,7 +1,7 @@
 /* Keuangan UBNB - reconciliation and posted-journal reports, 2026-11-28. */
 (function(){
 'use strict';
-const version='2026.11.29-R21';
+const version='2026.11.29-R22';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>Number(v)||0;
 const money=v=>`${num(v)<0?'−':''}Rp ${Math.abs(num(v)).toLocaleString('id-ID')}`;
@@ -381,4 +381,56 @@ PAGE_TITLES.neraca={title:'Neraca',sub:'Aset, kewajiban dan ekuitas · '+version
 PAGE_TITLES.labarugi={title:'Laba Rugi',sub:'Per usaha dan akun · '+version};
 updateCutoffTitles();
 const oldRenderRecon=renderRecon;renderRecon=function(){const sel=document.getElementById('recon-kas');if(sel){const v=sel.value;sel.innerHTML='<option value="">Semua kas</option>'+D.kas.map(k=>`<option value="${k.id}">${esc(k.nama)}</option>`).join('');sel.value=v;}oldRenderRecon();};
+
+/* R22 - location tracking and non-ledger Qardh reconciliation. */
+let lokasiRequest=0;
+async function lokasiPanel(el,end,mode){
+ if(!el)return;
+ const req=++lokasiRequest;el.textContent='Memuat posisi kas…';
+ try{
+  const [snap,links,muts,qard]=await Promise.all([
+   financeFetchAll(sb.from('keuangan_rekonsiliasi').select('*').eq('jenis','aktual').eq('diarsipkan',false).lte('tanggal',end).order('tanggal',{ascending:false}).order('id',{ascending:false})),
+   financeFetchAll(sb.from('ku_lokasi_mutasi').select('*').order('id')),
+   financeFetchAll(sb.from('kas_mutasi').select('*').gte('tanggal','2026-11-29').lte('tanggal',end).order('id')),
+   financeFetchAll(sb.from('ku_qardh_penyelesaian').select('*').lte('tanggal',end).order('id'))
+  ]);
+  if(!el.isConnected)return;
+  const latest=new Map();for(const a of snap){if(!latest.has(a.label))latest.set(a.label,a);}
+  const linked=new Map(links.map(l=>[Number(l.mutasi_id),l.lokasi]));
+  const signed=m=>m.tipe==='masuk'?num(m.jumlah):m.tipe==='keluar'?-num(m.jumlah):0;
+  const position=[...latest.values()].map(a=>{
+   const after=muts.filter(m=>linked.get(Number(m.id))===a.label&&m.tanggal>a.tanggal);
+   const same=muts.filter(m=>linked.get(Number(m.id))===a.label&&m.tanggal===a.tanggal);
+   return {...a,estimate:a.jumlah===null?null:num(a.jumlah)+after.reduce((n,m)=>n+signed(m),0),same:same.length,changes:after.length};
+  });
+  const unlinked=muts.filter(m=>!linked.has(Number(m.id)));
+  const akbar=position.find(a=>a.label==='Kas dipegang Akbar');
+  const start=qard.filter(a=>a.jenis==='awal').reduce((n,a)=>n+num(a.jumlah),0),settled=qard.filter(a=>['penggantian','bukti'].includes(a.jenis)).reduce((n,a)=>n+num(a.jumlah),0);
+  const akbarHtml='<h3>Kas Akbar</h3><strong>'+ (akbar?.estimate==null?'Belum tersedia':money(akbar.estimate))+'</strong><p>Posisi dasar '+esc(akbar?.tanggal||'—')+'; perubahan teralokasi sesudah tanggal dasar diperhitungkan. Bukan tambahan kas atau modal BMT.</p>';
+  const qHtml=qard.length?'<h3>Qardh Al Hasan · Penyelesaian selisih kas</h3>'+tbl(['Uraian','Nilai'],[['Penanggung jawab','Sukamto'],['Acuan selisih',money(start)],['Penyelesaian terverifikasi',money(settled)],['Sisa acuan',money(start-settled)],['Margin','0%'],['Tenor','Tidak ditentukan']])+'<p>Catatan rekonsiliasi di luar jurnal; bukan piutang yang sudah diakui atau laba BMT.</p><details><summary>Riwayat penyelesaian</summary>'+tbl(['Tanggal','Jenis','Catatan','Nilai','Operator'],qard.map(a=>[esc(a.tanggal),esc(a.jenis),esc(a.catatan),money(a.jumlah),esc(a.operator)]))+'</details>':'<p>Belum ada catatan Qardh pada cutoff ini.</p>';
+  if(mode==='bmt'){el.innerHTML=akbarHtml+qHtml;return;}
+  el.innerHTML='<h3>Posisi kas per lokasi · '+esc(end)+'</h3><p>Saldo dasar terakhir + mutasi yang sudah ditautkan setelah tanggal dasar. Bukan konfirmasi ulang saldo fisik.</p>'+tbl(['Lokasi','Posisi dasar','Tanggal dasar','Estimasi berjalan','Status'],position.map(a=>[esc(a.label),a.jumlah===null?'—':money(a.jumlah),esc(a.tanggal),a.estimate===null?'—':money(a.estimate),esc((a.terkonfirmasi?'Dasar dikonfirmasi':'Dasar belum dikonfirmasi')+(a.same?' · mutasi tanggal dasar perlu cek':'')+(a.changes?' · '+a.changes+' mutasi':'') )]))+
+   '<p>Jumlah posisi lokasi: <b>'+money(position.reduce((n,a)=>n+num(a.estimate),0))+'</b>. Mutasi belum dialokasikan: '+unlinked.length+' (neto '+money(unlinked.reduce((n,m)=>n+signed(m),0))+').</p>'+
+   '<details><summary>Alokasikan mutasi belum terpetakan</summary>'+unlinked.map(m=>'<div style="padding:8px 0;border-bottom:1px solid #ddd"><div>'+esc(m.tanggal)+' · #'+Number(m.id)+' · '+esc(m.keterangan)+' · '+money(signed(m))+'</div><select id="loc-'+Number(m.id)+'"><option value="">Pilih lokasi</option>'+position.filter(a=>Number(a.kas_id)===Number(m.kas_id)&&a.tanggal<m.tanggal).map(a=>'<option value="'+esc(a.label)+'">'+esc(a.label)+'</option>').join('')+'</select> <button class="btn secondary sm" onclick="FinanceAudit.allocateLocation('+Number(m.id)+',this)">Tautkan</button></div>').join('')+'</details>'+qHtml+
+   (qard.length?'<div class="no-print"><label>Catatan perkembangan / penggantian yang perlu diverifikasi</label><textarea id="qardh-note" style="width:100%" rows="2"></textarea><button class="btn primary sm" onclick="FinanceAudit.saveQardhNote(this)">Simpan catatan</button></div>':'');
+ }catch(e){if(el.isConnected)el.textContent='Posisi kas belum dapat dimuat: '+e.message;}
+}
+function refreshLocationPanel(){
+ const host=document.getElementById('kas-summary');if(!host)return;
+ let el=document.getElementById('ku-location-panel');if(!el){el=document.createElement('div');el.id='ku-location-panel';el.className='card';host.after(el);}
+ lokasiPanel(el,today(),'kas');
+}
+const prevSummaryLocation=renderKasSummaryKu;
+renderKasSummaryKu=function(){prevSummaryLocation();refreshLocationPanel();};
+const prevPLLocation=renderLabaRugi;
+renderLabaRugi=function(){prevPLLocation();const host=document.getElementById('lr-content');if(!host)return;const el=document.createElement('div');el.className='card';el.id='ku-bmt-location-panel';host.append(el);const y=Number(document.getElementById('lr-tahun').value);lokasiPanel(el,selectedDate(y),'bmt');};
+window.FinanceAudit.allocateLocation=async function(id,btn){
+ const lokasi=document.getElementById('loc-'+id)?.value;if(!lokasi)return toast('Pilih lokasi',true);btn.disabled=true;
+ try{const {error}=await sb.from('ku_lokasi_mutasi').insert({mutasi_id:id,lokasi,catatan:'Alokasi lokasi oleh '+CU.username});if(error)throw error;toast('Lokasi tercatat; jurnal tidak diubah');refreshLocationPanel();}catch(e){toast(e.message,true);}finally{btn.disabled=false;}
+};
+window.FinanceAudit.saveQardhNote=async function(btn){
+ const note=document.getElementById('qardh-note')?.value.trim();if(!note)return toast('Isi catatan',true);btn.disabled=true;
+ try{const {data:actor,error:ae}=await sb.rpc('ubnb_secure_session',{p_kind:'staff'});if(ae)throw ae;if(!actor?.username)throw Error('Sesi tidak tersedia');const {error}=await sb.from('ku_qardh_penyelesaian').insert({tanggal:today(),jenis:'catatan',jumlah:0,catatan:note,operator:actor.username});if(error)throw error;toast('Catatan tersimpan; tidak mengubah kas atau jurnal');refreshLocationPanel();}catch(e){toast(e.message,true);}finally{btn.disabled=false;}
+};
+
 })();
