@@ -3250,6 +3250,7 @@ window.ubnb84WIB={
   }
 
   async function ensureGate89(){
+    if(window.UBNB_MODULE_PORTAL)return true;
     if(!isPengurus89())return true;
     injectUI89();
 
