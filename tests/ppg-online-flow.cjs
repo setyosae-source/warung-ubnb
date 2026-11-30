@@ -283,22 +283,27 @@ function evaluateScripts(env) {
   }
   const date = "2026-11-30";
   const student = { did: "UAT-student", nama: "UAT Student", cls: "Cabe Rawit Tahap C" };
+  const sibling = { ...student, did: "UAT-sibling", nama: "UAT Sibling" };
   const online = environment(fs.readFileSync("ppg-online/index.html", "utf8"), {
     path: "/ppg-online/",
     familyReport: {
-      family: { name: "UAT Family", children: [student] },
+      family: { name: "UAT Family", children: [student, sibling] },
+      sessionTeachers: {
+        "UAT-kbm": { teacherName: "Pembuka sesi", teachers: ["Guru pertama"] },
+        "UAT-other": { teacherName: "Guru kedua" },
+      },
       sessions: [
         {
           id: "UAT-kbm",
           date,
           className: "KBM",
-          students: [{ ...student, status: "Hadir" }],
+          students: [{ ...student, className: "Kelas C", status: "Hadir" }],
           generalMaterials: [],
           classLearning: [
             {
               className: "Cabe Rawit Tahap C",
               updatedAt: "2026-11-30T13:20:19.478Z",
-              generalNote: "",
+              generalNote: "Lanjut latihan",
               generalMaterials: [{ text: "Latihan menulis", at: "2026-11-30T13:20:19.478Z" }],
             },
             {
@@ -310,7 +315,20 @@ function evaluateScripts(env) {
           ],
           studentMaterials: { [student.did]: [{ text: "Latihan pribadi", id: "internal" }] },
         },
-        { id: "UAT-single", date, className: student.cls, generalMaterials: ["Ulangi materi"] },
+        {
+          id: "UAT-other",
+          date,
+          className: "KBM",
+          students: [{ ...sibling, className: student.cls, status: "Izin" }],
+          classLearning: [{ className: student.cls, generalMaterials: ["Materi sesi kedua"] }],
+        },
+        {
+          id: "UAT-single",
+          date: "2026-11-29",
+          className: student.cls,
+          students: [{ ...sibling, status: "Sakit" }],
+          generalMaterials: ["Ulangi materi"],
+        },
       ],
     },
   });
@@ -347,17 +365,29 @@ function evaluateScripts(env) {
     "No second name login on PPG landing",
   );
   assert.equal(online.w.document.getElementById("parent").hidden, false);
-  const materials = [...online.w.document.querySelectorAll("#sessions b")]
-    .filter((label) => label.textContent === "Materi umum")
+  const values = (name) => [...online.w.document.querySelectorAll("#sessions b")]
+    .filter((label) => label.textContent === name)
     .map((label) => label.nextElementSibling.textContent);
-  assert.deepEqual(materials, [
-    "Cabe Rawit Tahap C\nLatihan menulis\n\nPra Remaja\nBaca ayat\nLatihan <ayat>\nCatatan kelas: Lanjut pertemuan depan",
-    "Ulangi materi",
-  ]);
-  const special = [...online.w.document.querySelectorAll("#sessions b")]
-    .filter((label) => label.textContent === "Materi khusus")
-    .map((label) => label.nextElementSibling.textContent);
-  assert.deepEqual(special, ["Latihan pribadi", "Belum tercatat"]);
+  const month = online.w.document.getElementById("month");
+  month.value = "2026-11";
+  month.dispatchEvent(new online.w.Event("change"));
+  await tick();
+  const siblingDay = () => online.w.document.querySelector('#calendar [data-date="2026-11-29"]');
+  assert.equal(siblingDay().disabled, true);
+  assert.deepEqual(values("Kelas"), [student.cls]);
+  assert.deepEqual(values("Guru"), ["Guru pertama"]);
+  assert.deepEqual(values("Materi umum"), ["Cabe Rawit Tahap C\nLatihan menulis\nCatatan kelas: Lanjut latihan"]);
+  assert.deepEqual(values("Materi khusus"), ["Latihan pribadi"]);
+  const childSelect = online.w.document.getElementById("child");
+  childSelect.value = sibling.did;
+  childSelect.dispatchEvent(new online.w.Event("change"));
+  assert.deepEqual(values("Guru"), ["Guru kedua"]);
+  assert.deepEqual(values("Kehadiran"), ["Izin"]);
+  assert.deepEqual(values("Materi umum"), ["Cabe Rawit Tahap C\nMateri sesi kedua"]);
+  assert.deepEqual(values("Materi khusus"), ["Belum tercatat"]);
+  assert.equal(siblingDay().disabled, false);
+  siblingDay().click();
+  assert.deepEqual(values("Materi umum"), ["Ulangi materi"]);
   assert.equal(online.w.document.getElementById("chatApp").hidden, true);
   online.w.document.getElementById("chatMode").click();
   online.w.document
