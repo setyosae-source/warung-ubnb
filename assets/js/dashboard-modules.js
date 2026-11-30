@@ -13,6 +13,8 @@
   menu.hidden = true;
   menu.innerHTML = `<div class="ubnb-module-menu-card"><div class="module-welcome"><div><h1>Selamat Datang</h1><p>Pilih modul yang akan digunakan</p></div><p data-name></p></div><div class="ubnb-module-options"><button data-database><i aria-hidden="true">🗂️</i><b>Database Perwira</b><span>Data jamaah dan pengurus, sensus, acara, absensi kegiatan, pernikahan, serta administrasi Desa Perwira.</span><em>Jamaah · Sensus · Acara · Absensi</em><strong>Masuk Database Perwira</strong></button><button data-ppg><i aria-hidden="true">📚</i><b>PPG Online</b><span>Program Pembinaan Generasi Penerus. Raport keluarga, kelas KBM, kurikulum, dan Chat Konsultasi.</span><em>Raport · KBM · Kehadiran · Kurikulum</em><strong>Masuk PPG Online</strong></button></div><p data-status role="status"></p><div class="module-footer"><span>UBNB · Desa Perwira</span><button data-exit>Keluar akun</button></div></div>`;
   document.body.append(menu);
+  const exitButton = menu.querySelector("[data-exit]");
+  exitButton.type = "button";
   const message = (text) =>
     (menu.querySelector("[data-status]").textContent = text);
   function showModules() {
@@ -30,7 +32,7 @@
   window.ppgBackPortal = showModules;
   window.ppgCanAccess = () => !!access.identity;
   async function database() {
-    if (busy) return;
+    if (busy || !access.identity) return;
     busy = true;
     message("");
     const generation = loginGeneration;
@@ -106,34 +108,40 @@
   menu.querySelector("[data-database]").onclick = database;
   menu.querySelector("[data-ppg]").onclick = openPPG;
   async function logout() {
+    if (exitButton.disabled) return;
+    exitButton.disabled = true;
     ++loginGeneration;
     ++lookupGeneration;
     const identity = access.identity;
+    const attendanceToken = DK_ATT_TOKEN;
     access.clear();
-    if (identity)
-      access
-        .rpc("ppg_review_logout", {}, { selected: identity.token })
-        .catch(() => {});
-    sessionStorage.removeItem(DK_EDITOR_SESSION_KEY);
-    sessionStorage.removeItem("ubnb_umum_jamaah");
-    sessionStorage.removeItem("ubnb_login_lock_grant_v89");
-    localStorage.removeItem("ubnb_dashboard_last_login_v70");
-    if (DK_ATT_TOKEN)
-      sb.rpc("dk_attendance_logout", { p_token: DK_ATT_TOKEN }).catch(() => {});
     DK_ATT_TOKEN = null;
     CU = null;
-    location.assign("/dashboard-kelompok.html");
+    const revocations = [];
+    if (identity)
+      revocations.push(access.rpc("ppg_review_logout", {}, { selected: identity.token }));
+    if (attendanceToken)
+      revocations.push(Promise.resolve().then(() => sb.rpc("dk_attendance_logout", { p_token: attendanceToken })));
+    let timeout;
+    await Promise.race([
+      Promise.allSettled(revocations),
+      new Promise(resolve => { timeout = setTimeout(resolve, 1500); }),
+    ]);
+    clearTimeout(timeout);
+    location.replace("/dashboard-kelompok.html");
   }
-  menu.querySelector("[data-exit]").onclick = logout;
+  exitButton.onclick = logout;
   window.keluar = logout;
   // Attendance continues using the existing grant-aware RPC and original permissions.
   window.dkAttendanceAuthenticate = async () => {
     if (!CU?.did) throw Error("Pilih akun dahulu");
+    const generation = loginGeneration;
     let grant = sessionStorage.getItem("dk_attendance_unlock_grant_" + CU.did);
     const args = { p_did: CU.did, ...(grant ? { p_unlock_token: grant } : {}) };
     const { data, error } = await sb.rpc("dk_attendance_login_pengurus", args);
     if (error || !data?.ok)
       throw Error(error?.message || data?.error || "Autentikasi Absen ditolak");
+    if (generation !== loginGeneration) return data;
     DK_ATT_TOKEN = data.token;
     sessionStorage.setItem(DK_ATT_TOKEN_KEY, DK_ATT_TOKEN);
     return data;

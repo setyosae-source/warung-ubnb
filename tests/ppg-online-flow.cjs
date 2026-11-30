@@ -82,9 +82,18 @@ function environment(html, options = {}) {
   };
   const db = {
     from: query,
-    rpc: async (name, args) => {
+    rpc: (name, args) => {
+      if (name === "dk_attendance_logout") return {
+        then(resolve, reject) {
+          calls.push({ rpc: name, args });
+          const response = options.failAttendanceLogout
+            ? Promise.reject(Error("Server unavailable"))
+            : Promise.resolve({ data: { ok: true }, error: null });
+          return response.then(resolve, reject);
+        },
+      };
       calls.push({ rpc: name, args });
-      return {
+      return Promise.resolve({
         data: {
           ok: true,
           data: [],
@@ -94,7 +103,7 @@ function environment(html, options = {}) {
           token: "UAT-att",
         },
         error: null,
-      };
+      });
     },
     channel: () => ({
       on() {
@@ -279,6 +288,31 @@ function evaluateScripts(env) {
         " loads all retained database scripts without missing PPG dependencies",
     );
     env.close();
+
+    const resumed = environment(fs.readFileSync(path, "utf8"), {
+      path: "/" + path + "?modules=1",
+      failAttendanceLogout: path.includes("-v1"),
+    });
+    const storage = resumed.w.sessionStorage;
+    const identity = { did: "UAT-person", name: "UAT Person", token: "UAT-selected", expires_at: new Date(Date.now() + 3600000).toISOString() };
+    storage.setItem("ubnb_module_identity_v13", JSON.stringify(identity));
+    storage.setItem("ubnb_ppg_online_entry_v13", JSON.stringify({ selected: identity.token, entry: "UAT-entry" }));
+    storage.setItem("dk_attendance_token", "UAT-att");
+    storage.setItem("dk_attendance_unlock_grant_UAT-person", "UAT-grant");
+    evaluateScripts(resumed);
+    await tick();
+    const menu = resumed.w.document.getElementById("ubnb-module-menu");
+    assert.equal(menu.hidden, false, path + " resumes directly to the module picker");
+    const exit = menu.querySelector("[data-exit]");
+    await exit.onclick();
+    assert.deepEqual(resumed.navigation, [{ method: "replace", path: "/dashboard-kelompok.html" }]);
+    assert.equal(resumed.w.UBNBModuleAccess.identity, null);
+    for (const key of ["ubnb_module_identity_v13", "ubnb_ppg_online_entry_v13", "dk_attendance_token", "dk_attendance_unlock_grant_UAT-person"])
+      assert.equal(storage.getItem(key), null, key + " cleared on logout");
+    assert(resumed.calls.some(c => c.rpc === "ppg_review_logout"));
+    assert(resumed.calls.some(c => c.rpc === "dk_attendance_logout" && c.args.p_token === "UAT-att"));
+    assert.deepEqual(resumed.errors.map(e => e.message), []);
+    resumed.close();
   }
   const online = environment(fs.readFileSync("ppg-online.html", "utf8"));
   online.w.sessionStorage.setItem(
