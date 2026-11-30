@@ -11,3 +11,9 @@ Chat Konsultasi memakai daftar percakapan, panel ruang pesan, balon pesan besert
 Keluar akun membersihkan sesi modul, sesi Dashboard, token Absen, grant, dan ingatan login sebelum kembali ke login Dashboard Kelompok. Pencabutan push tidak dapat menahan navigasi keluar lebih dari 1,5 detik.
 
 Validasi: seluruh suite `npm test --prefix tests` lulus, termasuk pencarian nama, pembatalan pilihan lama, raport tanpa anak, pembukaan workspace langsung, composer chat dan pengiriman dengan API sintetis, pembersihan sesi. SQL UAT berjalan dalam transaksi rollback dan mencakup laporan sendiri, guru tanpa anak, bulan tidak valid/future, dan penolakan entry akun berbeda. Preview lokal menyajikan dokumen berbeda dari checkout serta tidak dapat dihubungi dari executor, sehingga tidak digunakan sebagai bukti visual versi baru.
+
+## Penerbitan terintegrasi V1.4.1
+
+Mode pengurus memiliki Laporan → Raport Bulanan di menu PPG Perwira serta tombol Laporan pada navigasi Online. Formulir langsung memakai akun terpilih, lingkup dari profil server, tanggal mulai/akhir, dan RPC `raport_v2_publish` existing. Grant verifikasi saat masuk modul dipakai kembali; jika belum diverifikasi, penerbitan memerlukan pemeriksaan Kunci Login tanpa opsi lewati. Tidak ada API atau hak publikasi baru. Seluruh penolakan grant/scope tetap ditegakkan oleh RPC existing.
+
+Tes tambahan meliputi scope kelompok/Desa, non-pengurus, input periode salah, pembatalan, submit ganda, verifikasi wajib ketika masuk tanpa PIN, serta jumlah hasil. Pengujian memakai API sintetis; tidak menerbitkan raport atau mengirim pesan kepada jamaah nyata.

@@ -5,7 +5,10 @@
   const $ = (id) => document.getElementById(id);
   let token = "",
     data = null,
-    seq = 0;
+    seq = 0,
+    publishProfile = null,
+    publishGrant = "",
+    publishing = false;
   const today = new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Asia/Jakarta",
   }).format(new Date());
@@ -22,7 +25,8 @@
   $("ppgNavigation").append($("modeNav"));
   function markMode(mode) {
     document.body.classList.toggle("staff-mode", mode === "teacher");
-    for (const id of ["parent", "teacher", "chat"]) {
+    if (mode !== "monthly") $("monthlyPanel").hidden = true;
+    for (const id of ["parent", "teacher", "chat", "monthly"]) {
       if (id === mode) $(id + "Mode").setAttribute("aria-current", "page");
       else $(id + "Mode").removeAttribute("aria-current");
     }
@@ -38,6 +42,64 @@
     $("chatPanel").hidden = true;
     $("parent").hidden = true;
     $("teacher").hidden = false;
+  };
+  $("monthlyStart").value = today.slice(0, 7) + "-01";
+  $("monthlyEnd").value = today;
+  $("monthlyStart").max = $("monthlyEnd").max = today;
+  function configurePublisher(result) {
+    publishProfile = result.profile?.ok ? result.profile : null;
+    publishGrant = result.grant_token || "";
+    $("monthlyMode").hidden = !publishProfile;
+    $("monthlyPublisher").textContent = publishProfile ? "Pengurus: " + (publishProfile.nama || identity.name) : "";
+    const scope = $("monthlyScope"), previous = scope.value;
+    scope.replaceChildren();
+    if (!publishProfile) { $("monthlyPanel").hidden = true; return; }
+    for (const value of publishProfile.scope === "Desa" ? ["Desa", "PW1", "PW2", "PW3", "PW4"] : [publishProfile.scope]) {
+      if (["Desa", "PW1", "PW2", "PW3", "PW4"].includes(value)) scope.add(new Option(value === "Desa" ? "Seluruh Desa Perwira" : value, value));
+    }
+    if ([...scope.options].some(o => o.value === previous)) scope.value = previous;
+    $("monthlyMode").hidden = !scope.options.length;
+  }
+  function openMonthly() {
+    if (!publishProfile || $("monthlyMode").hidden) return;
+    markMode("monthly");
+    for (const id of ["parent", "teacher", "chatPanel"]) $(id).hidden = true;
+    $("monthlyPanel").hidden = false;
+  }
+  $("monthlyMode").onclick = openMonthly;
+  $("monthlyForm").onsubmit = async e => {
+    e.preventDefault();
+    if (publishing || !publishProfile || !identity) return;
+    const start = $("monthlyStart").value, end = $("monthlyEnd").value, scope = $("monthlyScope").value;
+    const status = $("monthlyStatus"), did = identity.did || UBNBModuleAccess.identity?.did;
+    const account = accountToken;
+    if (!start || !end || start > end || end > today || (Date.parse(end) - Date.parse(start)) / 86400000 > 365) {
+      status.textContent = "Periode tidak valid. Maksimal 366 hari dan tidak melewati hari ini."; return;
+    }
+    if (![...$("monthlyScope").options].some(o => o.value === scope)) { status.textContent = "Lingkup tidak diizinkan."; return; }
+    if (!confirm("Terbitkan raport " + scope + " periode " + start + " s.d. " + end + "? Raport terbitan terbaru akan ditampilkan kepada orang tua.")) return;
+    publishing = true;
+    $("monthlyPublish").disabled = true;
+    status.textContent = "Memverifikasi dan menerbitkan raport…";
+    try {
+      if (!publishGrant) {
+        const result = await UBNBModuleAccess.gate("ppg", { requirePin: true });
+        if (!result || account !== accountToken) { status.textContent = "Penerbitan dibatalkan."; return; }
+        await applyOnlineEntry(result);
+        if (account !== accountToken) return;
+        openMonthly();
+      }
+      if (!publishProfile || !publishGrant) throw Error("Verifikasi Kunci Login pengurus diperlukan.");
+      const result = await rpc("raport_v2_publish", {p_did: did, p_grant: publishGrant, p_scope: scope, p_start: start, p_end: end});
+      if (account !== accountToken) return;
+      status.textContent = "Berhasil menerbitkan " + result.documents + " raport · " + scope + " · " + start + " s.d. " + end + ". Orang tua dapat membuka PDF pada bagian Raport bulanan.";
+      if (identity.parent && token) await load();
+    } catch (e) {
+      if (account === accountToken) status.textContent = e.message;
+    } finally {
+      publishing = false;
+      $("monthlyPublish").disabled = false;
+    }
   };
   async function load() {
     const n = ++seq;
@@ -1223,6 +1285,11 @@
     $("chatExit").click();
     accountToken = "";
     identity = null;
+    publishProfile = null;
+    publishGrant = "";
+    $("monthlyPanel").hidden = true;
+    $("monthlyMode").hidden = true;
+    $("monthlyStatus").textContent = "";
     token = "";
     data = null;
     staffRows = [];
@@ -1400,6 +1467,7 @@
     $("modeNav").hidden = false;
     $("identityLabel").textContent = identity.name + " · " + identity.group;
     $("chatIdentity").textContent = identity.name;
+    configurePublisher(result);
     $("teacherMode").hidden = !identity.staff;
     $("parentMode").hidden = false;
     $("parentMode").textContent = identity.parent ? "Beralih ke mode orang tua" : "Raport ketertiban saya";
@@ -1447,7 +1515,10 @@
         throw Error("Pilih nama di Dashboard Kelompok terlebih dahulu.");
       accountToken = person.token;
       const result = await UBNBModuleAccess.gate("ppg");
-      if (result) await applyOnlineEntry(result);
+      if (result) {
+        await applyOnlineEntry(result);
+        if (new URLSearchParams(location.search).get("view") === "monthly") openMonthly();
+      }
       else
         $("onlineEntryStatus").textContent =
           "Pilih kembali PPG Online dari pilihan modul untuk melanjutkan.";
@@ -1470,6 +1541,7 @@
       e.source !== $("workspaceFrame").contentWindow
     )
       return;
+    if (e.data?.type === "ubnb-ppg-monthly") openMonthly();
     if (e.data?.type === "ubnb-ppg-back") $("parentMode").click();
     if (e.data?.type === "ubnb-ppg-chat") $("chatMode").click();
     if (e.data?.type === "ubnb-ppg-modules")

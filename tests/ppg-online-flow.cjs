@@ -62,6 +62,7 @@ function environment(html, options = {}) {
     pw: "PW4",
     dapukan: [{ dapukan: "MT Kelompok" }],
     can_edit: true,
+    ...options.profile,
   };
   const query = (table) => {
     calls.push({ table });
@@ -114,6 +115,7 @@ function environment(html, options = {}) {
       a = JSON.parse(init.body);
     calls.push({ rpc: n, args: a });
     let d = { ok: true };
+    if (n === "raport_v2_publish") d = {ok:true,documents:7};
     if (n === "ppg_online_names") d = {ok:true,people:[{did:"UAT-person",nama:"UAT Person",group:"PW4"}]};
     if (n === "ppg_online_personal_report") d = {ok:true,events:[{date:"2026-11-20",name:"Sambung",status:"H"}]};
     if (n === "ppg_online_children") d = {ok:true,children:[]};
@@ -151,6 +153,7 @@ function environment(html, options = {}) {
               },
               ...(options.chat ? {pin_token:"UAT-pin"} : {}),
               profile,
+              ...(options.publishGrant ? {grant_token:"UAT-publish-grant"} : {}),
               expires_at: new Date(Date.now() + 3600000).toISOString(),
             }
           : { ok: true, enabled: false };
@@ -357,6 +360,48 @@ function evaluateScripts(env) {
     env.w.UBNBModuleAccess.clear();
     assert.equal(env.w.sessionStorage.getItem("dashboard_kelompok_editor_session"),null);
     assert.equal(env.w.sessionStorage.getItem("dk_attendance_unlock_grant_UAT-person"),null);
+    assert.deepEqual(env.errors.map(e=>e.message),[]);
+    env.close();
+  }
+  for (const scope of ["PW4", "Desa", "denied", "needs-pin"]) {
+    const env=environment(fs.readFileSync("ppg-online.html","utf8"),{identity:{parent:false,staff:scope!=="denied",workspace:scope!=="denied",family_token:null},profile:scope==="denied"?{ok:false}:{scope:scope==="needs-pin"?"PW4":scope},publishGrant:scope!=="needs-pin"});
+    env.w.sessionStorage.setItem("ubnb_module_identity_v13",JSON.stringify({did:"UAT-person",token:"UAT-selected",expires_at:new Date(Date.now()+3600000).toISOString()}));
+    evaluateScripts(env);await tick();await tick();
+    [...env.w.document.querySelectorAll(".ubnb-module-lock button")].find(b=>b.textContent==="Set nanti").click();
+    await tick();await tick();await tick();
+    const $=id=>env.w.document.getElementById(id);
+    if(scope==="denied") {
+      assert.equal($("monthlyMode").hidden,true,"No publication UI for non-pengurus");
+    } else {
+      $("monthlyMode").click();
+      assert.equal($("monthlyPanel").hidden,false);
+      assert.equal($("teacher").hidden,true);
+      assert.equal($("monthlyScope").options.length,scope==="Desa"?5:1,"Scope follows server profile");
+      $("monthlyStart").value="2026-11-01";$("monthlyEnd").value="2026-11-28";
+      env.w.confirm=()=>false;
+      $("monthlyForm").dispatchEvent(new env.w.Event("submit",{cancelable:true}));await tick();
+      assert(!env.calls.some(c=>c.rpc==="raport_v2_publish"),"Cancel cannot publish");
+      env.w.confirm=()=>true;
+      $("monthlyStart").value="2026-11-29";
+      $("monthlyForm").dispatchEvent(new env.w.Event("submit",{cancelable:true}));await tick();
+      assert.match($("monthlyStatus").textContent,/Periode tidak valid/);
+      $("monthlyStart").value="2026-11-01";
+      $("monthlyForm").dispatchEvent(new env.w.Event("submit",{cancelable:true}));
+      $("monthlyForm").dispatchEvent(new env.w.Event("submit",{cancelable:true}));await tick();await tick();
+      if(scope==="needs-pin"){
+        assert(env.w.document.querySelector(".ubnb-module-lock"),"Unverified entry requires PIN to publish");
+        assert(!env.calls.some(c=>c.rpc==="raport_v2_publish"));
+        [...env.w.document.querySelectorAll(".ubnb-module-lock button")].find(b=>b.textContent==="Kembali").click();await tick();
+      }else{
+        const calls=env.calls.filter(c=>c.rpc==="raport_v2_publish");
+        assert.equal(calls.length,1,"Duplicate submits publish once");
+        assert.equal(calls[0].args.p_scope,scope);
+        assert.equal(calls[0].args.p_grant,"UAT-publish-grant");
+        assert.equal(calls[0].args.p_did,"UAT-person");
+        assert.match($("monthlyStatus").textContent,/Berhasil menerbitkan 7 raport/);
+      }
+      $("parentMode").click();assert.equal($("monthlyPanel").hidden,true);
+    }
     assert.deepEqual(env.errors.map(e=>e.message),[]);
     env.close();
   }
