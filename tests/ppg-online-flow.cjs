@@ -117,10 +117,10 @@ function environment(html, options = {}) {
     let d = { ok: true };
     if (n === "raport_v2_publish") d = {ok:true,documents:7};
     if (n === "ppg_online_names") d = {ok:true,people:[{did:"UAT-person",nama:"UAT Person",group:"PW4"}]};
-    if (n === "ppg_online_personal_report") d = {ok:true,events:[{date:"2026-11-20",name:"Sambung",status:"H"}]};
+    if (n === "ppg_online_personal_report") d = {ok:true,events:[{date:"2026-11-20",name:"Sambung",status:"H"}],snapshot:options.personalSnapshot || null};
     if (n === "ppg_online_children") d = {ok:true,children:[]};
     if (n === "ppg_online_chat") {
-      if (a.p_action === "list") d={ok:true,threads:[{id:"UAT-thread",topic:"Ketertiban",child_name:"UAT Child",participants:["UAT Parent","UAT Teacher"],unread:1}]};
+      if (a.p_action === "list") d={ok:true,threads:[{id:"UAT-thread",topic:"Ketertiban",child_name:"UAT Child",participants:["UAT Parent","UAT Teacher"],last_body:"Pesan terakhir",last_at:"2026-11-20T10:00:00Z",unread:1},{id:"UAT-thread-2",topic:"Grup Kedua",child_name:"UAT Child",participants:["UAT Parent","UAT Teacher"],unread:0}]};
       if (a.p_action === "read") d={ok:true,messages:[{id:1,sender:"UAT Parent",body:"Halo guru",mine:true,created_at:"2026-11-20T10:00:00Z"}]};
     }
     if (n === "ppg_online_photos") d={ok:true,photos:[]};
@@ -329,7 +329,7 @@ function evaluateScripts(env) {
   );
   online.close();
   for (const staff of [false,true]) {
-    const env=environment(fs.readFileSync("ppg-online.html","utf8"),{identity:{parent:false,staff,workspace:staff,family_token:null},chat:true});
+    const env=environment(fs.readFileSync("ppg-online.html","utf8"),{identity:{parent:false,staff,workspace:staff,family_token:null},chat:true,personalSnapshot:{start:"2026-11-01",end:"2026-11-28",personal:true,name:"UAT Personal",parents:[],children:[]}});
     env.w.sessionStorage.setItem("ubnb_module_identity_v13",JSON.stringify({did:"UAT-person",token:"UAT-selected",expires_at:new Date(Date.now()+3600000).toISOString()}));
     evaluateScripts(env);await tick();await tick();
     [...env.w.document.querySelectorAll(".ubnb-module-lock button")].find(b=>b.textContent==="Set nanti").click();
@@ -339,6 +339,11 @@ function evaluateScripts(env) {
     assert.equal($("childCalendarSection").hidden,true);
     assert.match($("personalAttendance").textContent,/Sambung/);
     assert.match($("personalStatus").textContent,/100/);
+    assert.equal($("pdf").hidden,false,"Personal published PDF is visible");
+    assert.equal($("pdf").disabled,false,"Personal published PDF can be opened");
+    let renderedSnapshot;
+    env.w.UBNBRaportPDF={render(snapshot){renderedSnapshot=snapshot;return{save(){}}}};
+    $("savePdf").click();assert.equal(renderedSnapshot.name,"UAT Personal","PDF uses personal snapshot");
     if(staff){
       assert.match($("workspaceFrame").getAttribute("src"),/ppg-online-workspace/);
       assert.equal($("workspacePanel").hidden,false,"Old PPG opens directly");
@@ -346,13 +351,33 @@ function evaluateScripts(env) {
     }
     $("parentMode").click();assert.equal($("parent").hidden,false);
     $("chatMode").click();await tick();await tick();
+    assert.match($("chatList").textContent,/Pesan terakhir/);
+    $("chatSearch").value="missing group";$("chatSearch").dispatchEvent(new env.w.Event("input"));
+    assert.match($("chatList").textContent,/Grup tidak ditemukan/);
+    $("chatSearch").value="";$("chatSearch").dispatchEvent(new env.w.Event("input"));
+    $("chatNewGroup").click();assert.equal($("newChat").open,true);
+    $("newChat").querySelector('[data-chat-close]').click();assert.equal($("newChat").open,false);
     $("chatList").querySelector("button").click();await tick();await tick();await tick();
+    assert($("chatPanel").classList.contains("room-open"),"Mobile opens one group");
+    assert.match($("chatMembers").textContent,/UAT Teacher/);
+    $("chatInfoOpen").click();assert.equal($("chatInfo").open,true);
+    assert(!$("chatRoom").contains($("followupPanel")),"Followups do not crowd conversation");
+    $("chatInfo").querySelector('[data-chat-close]').click();
+    $("chatBack").click();assert(!$("chatPanel").classList.contains("room-open"));
+    $("chatList").querySelector("button").click();await tick();await tick();
     assert.equal($("chatRoom").hidden,false);
     assert.equal($("chatSend").parentElement.id,"chatRoom");
     assert($("chatMessages").querySelector(".chat-message.mine"));
     assert.match($("chatMessages").textContent,/Halo guru/);
     assert.equal($("followupPanel").open,false);
     assert($("chatSend").compareDocumentPosition($("followupPanel"))&4,"Composer appears before followup");
+    $("chatBody").value="Draf grup pertama";
+    $("chatList").querySelectorAll("button")[1].click();await tick();await tick();await tick();
+    assert.equal($("chatBody").value,"","Draft is not copied to another group");
+    $("chatList").querySelector("button").click();await tick();await tick();await tick();
+    assert.equal($("chatBody").value,"Draf grup pertama","Draft is retained in its own group");
+    $("chatAttach").click();assert.equal($("chatPhotoDialog").open,true);
+    $("chatPhotoDialog").querySelector('[data-chat-close]').click();
     $("chatBody").value="Balasan uji";
     $("chatSend").dispatchEvent(new env.w.Event("submit",{cancelable:true}));await tick();await tick();
     assert(env.calls.some(c=>c.rpc==="ppg_online_chat"&&c.args.p_action==="send"&&c.args.p_thread==="UAT-thread"&&c.args.p_body==="Balasan uji"));
@@ -370,6 +395,7 @@ function evaluateScripts(env) {
     [...env.w.document.querySelectorAll(".ubnb-module-lock button")].find(b=>b.textContent==="Set nanti").click();
     await tick();await tick();await tick();
     const $=id=>env.w.document.getElementById(id);
+    assert.equal($("pdf").disabled,true,"No published personal snapshot cannot be downloaded");
     if(scope==="denied") {
       assert.equal($("monthlyMode").hidden,true,"No publication UI for non-pengurus");
     } else {
