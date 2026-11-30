@@ -170,6 +170,7 @@ function environment(html, options = {}) {
         family: { name: "UAT Family", children: [] },
         sessions: [],
         snapshot: null,
+        ...options.familyReport,
       };
     if (n === "ppg_online_workspace") d = { ok: true, profile };
     return { ok: true, json: async () => d };
@@ -280,7 +281,39 @@ function evaluateScripts(env) {
     );
     env.close();
   }
-  const online = environment(fs.readFileSync("ppg-online.html", "utf8"));
+  const date = "2026-11-30";
+  const student = { did: "UAT-student", nama: "UAT Student", cls: "Cabe Rawit Tahap C" };
+  const online = environment(fs.readFileSync("ppg-online/index.html", "utf8"), {
+    path: "/ppg-online/",
+    familyReport: {
+      family: { name: "UAT Family", children: [student] },
+      sessions: [
+        {
+          id: "UAT-kbm",
+          date,
+          className: "KBM",
+          students: [{ ...student, status: "Hadir" }],
+          generalMaterials: [],
+          classLearning: [
+            {
+              className: "Cabe Rawit Tahap C",
+              updatedAt: "2026-11-30T13:20:19.478Z",
+              generalNote: "",
+              generalMaterials: [{ text: "Latihan menulis", at: "2026-11-30T13:20:19.478Z" }],
+            },
+            {
+              className: "Pra Remaja",
+              generalNote: "Lanjut pertemuan depan",
+              generalMaterials: [{ text: "Baca ayat" }, "Latihan <ayat>"],
+            },
+            { className: "Kelas Kosong", generalMaterials: [] },
+          ],
+          studentMaterials: { [student.did]: [{ text: "Latihan pribadi", id: "internal" }] },
+        },
+        { id: "UAT-single", date, className: student.cls, generalMaterials: ["Ulangi materi"] },
+      ],
+    },
+  });
   online.w.sessionStorage.setItem(
     "ubnb_module_identity_v13",
     JSON.stringify({
@@ -314,6 +347,17 @@ function evaluateScripts(env) {
     "No second name login on PPG landing",
   );
   assert.equal(online.w.document.getElementById("parent").hidden, false);
+  const materials = [...online.w.document.querySelectorAll("#sessions b")]
+    .filter((label) => label.textContent === "Materi umum")
+    .map((label) => label.nextElementSibling.textContent);
+  assert.deepEqual(materials, [
+    "Cabe Rawit Tahap C\nLatihan menulis\n\nPra Remaja\nBaca ayat\nLatihan <ayat>\nCatatan kelas: Lanjut pertemuan depan",
+    "Ulangi materi",
+  ]);
+  const special = [...online.w.document.querySelectorAll("#sessions b")]
+    .filter((label) => label.textContent === "Materi khusus")
+    .map((label) => label.nextElementSibling.textContent);
+  assert.deepEqual(special, ["Latihan pribadi", "Belum tercatat"]);
   assert.equal(online.w.document.getElementById("chatApp").hidden, true);
   online.w.document.getElementById("chatMode").click();
   online.w.document

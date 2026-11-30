@@ -239,25 +239,24 @@
   }
   function formatValue(v) {
     if (Array.isArray(v)) return v.map(formatValue).filter(Boolean).join("\n");
-    if (v && typeof v === "object")
-      return Object.entries(v)
-        .filter(
-          ([k]) => !["id", "did", "teacherDid", "at", "source"].includes(k),
-        )
-        .map(([k, x]) => k + ": " + formatValue(x))
-        .join("\n");
-    return String(v ?? "");
+    if (typeof v === "string") return v;
+    if (typeof v === "number") return String(v);
+    return typeof v?.text === "string" ? v.text : "";
+  }
+  function formatClassLearning(rows) {
+    return (rows || []).map((row) => {
+      const materials = formatValue(row?.generalMaterials).trim();
+      const note = formatValue(row?.generalNote).trim();
+      if (!materials && !note) return "";
+      return [formatValue(row.className), materials, note && "Catatan kelas: " + note]
+        .filter(Boolean).join("\n");
+    }).filter(Boolean).join("\n\n");
   }
   function add(el, label, value) {
     const b = document.createElement("b");
     b.textContent = label;
     const p = document.createElement("pre");
-    p.textContent =
-      value == null || value === ""
-        ? "Belum tercatat"
-        : typeof value === "string"
-          ? value
-          : formatValue(value);
+    p.textContent = formatValue(value).trim() || "Belum tercatat";
     el.append(b, p);
   }
   function show(date, scroll) {
@@ -288,7 +287,7 @@
       add(
         box,
         "Materi umum",
-        s.generalMaterials?.length ? s.generalMaterials : s.classLearning,
+        formatValue(s.generalMaterials).trim() || formatClassLearning(s.classLearning),
       );
       add(box, "Materi khusus", s.studentMaterials?.[id]);
       add(box, "Catatan", s.studentNotes?.[id]);
@@ -816,7 +815,7 @@
       const v = d.session;
       add(el, "Guru pembuka", v.teacherName);
       add(el, "Materi umum", v.generalMaterials);
-      add(el, "Materi per kelas", v.classLearning);
+      add(el, "Materi per kelas", formatClassLearning(v.classLearning));
       for (const [label, rows] of [
         ["Absensi siswa", v.students],
         ["Absensi guru", v.teacherAttendance],
