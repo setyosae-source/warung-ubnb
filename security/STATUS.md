@@ -43,3 +43,16 @@ Bukti tambahan dari definisi database:
 Pengujian: BEGIN, SET LOCAL ROLE anon, headers kosong dan JWT role anon; dashboard_login_lock_grant_check untuk DID/token sintetis tidak valid mengembalikan ok=false; ROLLBACK berhasil. Tidak ada fixture akun, grant, transaksi finansial atau data pengguna dibuat. Uji positif dan lintas akun belum selesai. Pembacaan assets/js/dashboard-core.js lewat konektor mengembalikan konten kosong; tidak dipakai sebagai bukti pemanggil terbaru. Referensi pemanggil 27 November bersifat historis sampai diverifikasi ulang dari checkout terbaru.
 
 Perubahan run ini hanya checkpoint. Rollback: revert commit dokumentasi. Berikutnya: ambil checkout main baru untuk pemanggil sesi aktual, periksa schema sesi dan pemetaan staff-pengurus, buat fixture terisolasi dalam rollback untuk uji positif/negatif sebelum menyiapkan guard pengganti. Inventaris menyeluruh, panel/perangkat, keuangan dan regresi tetap belum selesai. Tidak ada klaim seluruh warning aman; pg_net dan paket biaya tidak diubah.
+
+
+# Pembaruan 30 November 2026
+
+Checkout main baru berhasil diambil, head awal 2102195464ed8036381a43235149085018e7089a. Tahap terbatas hari ini: pengujian grant positif/negatif terisolasi dan verifikasi pemanggil, bagian tahap 1 yang belum selesai.
+
+Advisor langsung: UBNB ERROR 0, WARN 480 (239 anon definer +239 authenticated definer +extension1 +password1), INFO105. Panel ERROR0, WARN16 (7+8+1), INFO20. UBNB +34 warning dibanding pemeriksaan 28 November; belum ada atribusi individual dan belum dinyatakan aman.
+
+Uji database nyata dalam BEGIN/ROLLBACK: dua grant sintetis dimasukkan ke private.ubnb_login_unlock_grant menggunakan DID fiktif yang tidak terkait akun; satu belum kedaluwarsa, satu sudah kedaluwarsa. Sebagai role anon dengan headers kosong dan claims anon, RPC grant_check menghasilkan: token sesuai DID=true; token sama pada DID lain=false; token kedaluwarsa=false. ROLLBACK berhasil, pemeriksaan terpisah remaining_fixture_grants=0. Tidak ada akun uji, pengguna aktual, atau transaksi finansial dibuat/diubah. Token fixture tidak memberi akses akun nyata dan tidak dipublikasikan.
+
+Bukti pemanggil terbaru: assets/js/dashboard-current.js:2961 memanggil grant_check dengan CU.did dan token tersimpan; kegagalan menghapus grant dari sessionStorage. Enrollment PIN masih dirujuk pada baris3155. Ini memverifikasi pengecekan DID/expiry, bukan membuktikan enrollment PIN aman atau identitas pengurus valid. Helper grant masih tidak mensyaratkan status pengurus aktif; uji positif DID sintetis juga menunjukkan grant sendiri bukan bukti status pengurus.
+
+Tidak ada perubahan perilaku produksi pada run ini; hasil teknis adalah uji regresi positif/negatif yang sebelumnya belum dijalankan serta checkout/pemanggil terbaru. Rollback data uji selesai dan diverifikasi; rollback dokumentasi dengan revert commit. Belum ada frontend pengganti dipublikasikan atau guard baru diaktifkan. Pekerjaan berikut: pemetaan staff-pengurus unik dan uji sesi editor lintas akun; selesaikan klasifikasi fungsi termasuk penambahan baru sebelum menyatakan tahap1 selesai. pg_net, Auth password setting dan biaya tidak diubah.
