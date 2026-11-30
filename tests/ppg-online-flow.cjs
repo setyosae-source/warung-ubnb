@@ -167,8 +167,17 @@ function environment(html, options = {}) {
     if (n === "ppg_online_family_extra")
       d = {
         ok: true,
-        family: { name: "UAT Family", children: [] },
-        sessions: [],
+        family: { name: "UAT Family", children: [{ did: "UAT-child", nama: "UAT Child", cls: "Kelas C" }] },
+        sessions: [{
+          id: "UAT-session",
+          date: a.p_month + "-01",
+          className: "KBM",
+          classLearning: [
+            { className: "Pra Remaja", generalMaterials: [{ text: "Materi kelas lain" }] },
+            { className: "Cabe Rawit Tahap C", updatedAt: "internal timestamp", generalNote: "", generalMaterials: [{ text: "Bcm", at: "internal timestamp" }] },
+          ],
+          students: [{ did: "UAT-child", status: "Hadir", className: "Cabe Rawit Tahap C" }],
+        }],
         snapshot: null,
       };
     if (n === "ppg_online_workspace") d = { ok: true, profile };
@@ -314,6 +323,9 @@ function evaluateScripts(env) {
     "No second name login on PPG landing",
   );
   assert.equal(online.w.document.getElementById("parent").hidden, false);
+  const material = [...online.w.document.querySelectorAll("#sessions b")]
+    .find(label => label.textContent === "Materi umum");
+  assert.equal(material?.nextElementSibling.textContent, "Bcm");
   assert.equal(online.w.document.getElementById("chatApp").hidden, true);
   online.w.document.getElementById("chatMode").click();
   online.w.document

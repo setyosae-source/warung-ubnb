@@ -8,6 +8,7 @@ const html = fs
   .readFileSync("ppg-review.html", "utf8")
   .replace(/<script[\s\S]*?<\/script>/g, "");
 const code = fs.readFileSync("assets/js/ppg-review.js", "utf8");
+const materialCode = fs.readFileSync("assets/js/ppg-material-display.js", "utf8");
 let calls = [],
   pendingFamily = null,
   pendingNames = null,
@@ -25,7 +26,11 @@ const family = {
       date: "2026-11-20",
       className: "Cabe Rawit Tahap A",
       students: [{ did: "UAT-child", status: "Hadir" }],
-      generalMaterials: ["UAT material"],
+      classLearning: [
+        { className: "Cabe Rawit Tahap A", generalMaterials: [{ text: "Materi kelas A", at: "internal timestamp" }], generalNote: "Catatan guru", updatedAt: "internal timestamp" },
+        { className: "Pra Remaja", generalMaterials: [{ text: "Materi kelas lain" }] },
+      ],
+      studentMaterials: { "UAT-child": ["Materi lama", { text: "Materi baru", source: "internal" }] },
     },
   ],
 };
@@ -89,6 +94,7 @@ w.fetch = async (url, init) => {
         },
       ],
     };
+  else if (name === "ppg_review_staff_detail") d = { ok: true, session: family.sessions[0] };
   else if (name === "ppg_review_unlock") d = { ok: true, token: "UAT-PIN" };
   else if (name === "ppg_review_children")
     d = {
@@ -118,6 +124,7 @@ w.fetch = async (url, init) => {
   else d = { ok: true };
   return { ok: true, json: async () => d };
 };
+vm.runInContext(materialCode, dom.getInternalVMContext());
 vm.runInContext(code, dom.getInternalVMContext());
 const event = (id) => ({ preventDefault() {}, currentTarget: $(id) });
 const login = async () => {
@@ -133,6 +140,9 @@ const login = async () => {
   assert.equal($("teacherMode").hidden, false);
   assert.match($("family").textContent, /UAT Family/);
   assert.match($("sessions").textContent, /Hadir/);
+  const fields = [...$("sessions").querySelectorAll("b")];
+  assert.equal(fields.find(b => b.textContent === "Materi umum").nextElementSibling.textContent, "Materi kelas A");
+  assert.equal(fields.find(b => b.textContent === "Materi khusus").nextElementSibling.textContent, "Materi lama\nMateri baru");
   assert.equal($("pdf").disabled, true);
   assert.equal(
     calls.some((c) => c.name === "ppg_review_pin_login"),
@@ -150,6 +160,10 @@ const login = async () => {
   const staff = calls.find((c) => c.name === "ppg_review_staff_monitor");
   assert.match(staff.headers["x-ubnb-ppg-session"], /UAT-operational/);
   assert.equal(staff.headers["x-ubnb-ppg-pin"], "");
+  const detailButton = [...w.document.querySelectorAll("button")].find(b => b.textContent === "Lihat detail kelas");
+  await detailButton.onclick();
+  assert.match($("staffDetailBody").textContent, /Catatan umum: Catatan guru/);
+  assert.doesNotMatch($("staffDetailBody").textContent, /className|updatedAt|generalMaterials|internal timestamp/);
   $("chatMode").click();
   assert.equal($("chatLogin").hidden, false);
   assert.equal($("chatApp").hidden, true);

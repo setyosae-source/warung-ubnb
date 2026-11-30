@@ -182,25 +182,15 @@
       $("personalAttendance").append(table);
     } catch (e) { if (n === personalSeq && g === identityGeneration) $("personalStatus").textContent = e.message; }
   }
-  function norm(s) {
-    return (
-      {
-        "Kelas A": "Cabe Rawit Tahap A",
-        "Kelas B": "Cabe Rawit Tahap B",
-        "Kelas C": "Cabe Rawit Tahap C",
-        Remaja: "Remaja & Dewasa",
-        Dewasa: "Remaja & Dewasa",
-      }[s] || s
-    );
-  }
+  const { classKey, materialText, generalForClass, byClass } = window.UBNBPPGMaterialDisplay;
   function relevant() {
     const c = data?.family.children.find((c) => c.did === $("child").value);
     if (!c) return [];
     return (data.sessions || []).filter(
       (s) =>
         (s.students || []).some((x) => x.did === c.did) ||
-        norm(s.className) === norm(c.cls) ||
-        (s.classLearning || []).some((x) => norm(x.className) === norm(c.cls)),
+        classKey(s.className) === classKey(c.cls) ||
+        (s.classLearning || []).some((x) => classKey(x.className) === classKey(c.cls)),
     );
   }
   function render() {
@@ -237,31 +227,16 @@
     }
     if (days.size) show([...days].sort().pop(), false);
   }
-  function formatValue(v) {
-    if (Array.isArray(v)) return v.map(formatValue).filter(Boolean).join("\n");
-    if (v && typeof v === "object")
-      return Object.entries(v)
-        .filter(
-          ([k]) => !["id", "did", "teacherDid", "at", "source"].includes(k),
-        )
-        .map(([k, x]) => k + ": " + formatValue(x))
-        .join("\n");
-    return String(v ?? "");
-  }
   function add(el, label, value) {
     const b = document.createElement("b");
     b.textContent = label;
     const p = document.createElement("pre");
-    p.textContent =
-      value == null || value === ""
-        ? "Belum tercatat"
-        : typeof value === "string"
-          ? value
-          : formatValue(value);
+    p.textContent = materialText(value) || "Belum tercatat";
     el.append(b, p);
   }
   function show(date, scroll) {
     const id = $("child").value;
+    const child = data.family.children.find(c => c.did === id);
     $("date").textContent = new Date(date + "T12:00:00Z").toLocaleDateString(
       "id-ID",
       { dateStyle: "full", timeZone: "UTC" },
@@ -288,7 +263,7 @@
       add(
         box,
         "Materi umum",
-        s.generalMaterials?.length ? s.generalMaterials : s.classLearning,
+        generalForClass(s, st?.className || child?.cls),
       );
       add(box, "Materi khusus", s.studentMaterials?.[id]);
       add(box, "Catatan", s.studentNotes?.[id]);
@@ -816,7 +791,7 @@
       const v = d.session;
       add(el, "Guru pembuka", v.teacherName);
       add(el, "Materi umum", v.generalMaterials);
-      add(el, "Materi per kelas", v.classLearning);
+      add(el, "Materi per kelas", byClass(v.classLearning));
       for (const [label, rows] of [
         ["Absensi siswa", v.students],
         ["Absensi guru", v.teacherAttendance],
@@ -1037,7 +1012,7 @@
       gen.placeholder = "Tambahan materi umum";
       gen.maxLength = 4000;
       const prev = document.createElement("p");
-      prev.textContent = "Materi sebelumnya: " + formatValue(d.general);
+      prev.textContent = "Materi sebelumnya: " + materialText(d.general);
       form.append(prev, gen);
       for (const x of d.students || []) {
         const details = document.createElement("details"),
@@ -1051,7 +1026,7 @@
         note.value = x.note || "";
         mat.placeholder = "Tambahan materi khusus";
         mat.maxLength = 4000;
-        old.textContent = "Materi sebelumnya: " + formatValue(x.materials);
+        old.textContent = "Materi sebelumnya: " + materialText(x.materials);
         details.append(sum, old, mat, note);
         form.append(details);
         rows.push({ x, note, mat });
