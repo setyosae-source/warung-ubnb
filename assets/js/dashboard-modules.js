@@ -217,6 +217,8 @@
       try {
         const person = await access.select(pick.value);
         if (n !== loginGeneration || !person) return;
+        const entry = await access.gate("ppg", { initial: true });
+        if (n !== loginGeneration || !entry) return;
         showModules();
       } catch (e) { status.textContent = e.message; }
       finally { submit.disabled = !pick.value; }

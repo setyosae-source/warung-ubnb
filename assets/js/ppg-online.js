@@ -6,7 +6,7 @@
   let token = "",
     data = null,
     seq = 0,
-    publishProfile = null,
+    publishScopes = [],
     publishGrant = "",
     publishing = false,
     personalSnapshot = null;
@@ -47,22 +47,26 @@
   $("monthlyStart").value = today.slice(0, 7) + "-01";
   $("monthlyEnd").value = today;
   $("monthlyStart").max = $("monthlyEnd").max = today;
-  function configurePublisher(result) {
-    publishProfile = result.profile?.ok ? result.profile : null;
+  async function configurePublisher(result) {
+    const generation = identityGeneration;
+    publishScopes = [];
+    $("monthlyMode").hidden = true;
+    const permission = await rpc("ppg_monthly_report_access", {}).catch(() => ({ scopes: [] }));
+    if (generation !== identityGeneration) return;
+    publishScopes = Array.isArray(permission.scopes) ? permission.scopes : [];
     publishGrant = result.grant_token || "";
-    $("monthlyMode").hidden = !publishProfile;
-    $("monthlyPublisher").textContent = publishProfile ? "Pengurus: " + (publishProfile.nama || identity.name) : "";
+    $("monthlyPublisher").textContent = publishScopes.length ? "Penerbit: " + identity.name : "";
     const scope = $("monthlyScope"), previous = scope.value;
     scope.replaceChildren();
-    if (!publishProfile) { $("monthlyPanel").hidden = true; return; }
-    for (const value of publishProfile.scope === "Desa" ? ["Desa", "PW1", "PW2", "PW3", "PW4"] : [publishProfile.scope]) {
+    if (!publishScopes.length) { $("monthlyPanel").hidden = true; return; }
+    for (const value of publishScopes) {
       if (["Desa", "PW1", "PW2", "PW3", "PW4"].includes(value)) scope.add(new Option(value === "Desa" ? "Seluruh Desa Perwira" : value, value));
     }
     if ([...scope.options].some(o => o.value === previous)) scope.value = previous;
     $("monthlyMode").hidden = !scope.options.length;
   }
   function openMonthly() {
-    if (!publishProfile || $("monthlyMode").hidden) return;
+    if (!publishScopes.length || $("monthlyMode").hidden) return;
     markMode("monthly");
     for (const id of ["parent", "teacher", "chatPanel"]) $(id).hidden = true;
     $("monthlyPanel").hidden = false;
@@ -70,7 +74,7 @@
   $("monthlyMode").onclick = openMonthly;
   $("monthlyForm").onsubmit = async e => {
     e.preventDefault();
-    if (publishing || !publishProfile || !identity) return;
+    if (publishing || !publishScopes.length || !identity) return;
     const start = $("monthlyStart").value, end = $("monthlyEnd").value, scope = $("monthlyScope").value;
     const status = $("monthlyStatus"), did = identity.did || UBNBModuleAccess.identity?.did;
     const account = accountToken;
@@ -90,7 +94,7 @@
         if (account !== accountToken) return;
         openMonthly();
       }
-      if (!publishProfile || !publishGrant) throw Error("Verifikasi Kunci Login pengurus diperlukan.");
+      if (!publishScopes.length || !publishGrant) throw Error("Verifikasi Kunci Login pengurus diperlukan.");
       const result = await rpc("raport_v2_publish", {p_did: did, p_grant: publishGrant, p_scope: scope, p_start: start, p_end: end});
       if (account !== accountToken) return;
       status.textContent = "Berhasil menerbitkan " + result.documents + " raport · " + scope + " · " + start + " s.d. " + end + ". Orang tua dapat membuka PDF pada bagian Raport bulanan.";
@@ -1375,7 +1379,7 @@
     $("chatExit").click();
     accountToken = "";
     identity = null;
-    publishProfile = null;
+    publishScopes = [];
     personalSnapshot = null;
     publishGrant = "";
     $("monthlyPanel").hidden = true;
@@ -1543,7 +1547,7 @@
     }
   };
 
-  const workspacePage = "/ppg-online-workspace.html?v=17";
+  const workspacePage = "/ppg-online-workspace.html?v=19";
   const requestedView = new URLSearchParams(location.search).get("view");
   let entryToken = "";
   UBNBModuleAccess.configure(SURL, SKEY);
@@ -1561,10 +1565,8 @@
     $("modePickerLink").hidden = false;
     $("identityLabel").textContent = identity.name + " · " + identity.group;
     $("chatIdentity").textContent = identity.name;
-    configurePublisher(result);
-    $("teacherMode").hidden = !identity.staff;
-    $("parentMode").hidden = false;
-    $("parentMode").textContent = identity.parent ? "Beralih ke peran orang tua" : "Raport ketertiban saya";
+    await configurePublisher(result);
+    if (n !== identityGeneration) return;
     $("login").hidden = true;
     $("app").hidden = false;
     const showMonitoring = !identity.parent && identity.staff && !identity.workspace && !requestedView && !pendingThread;
@@ -1635,7 +1637,10 @@
           return;
         }
         await applyOnlineEntry(result);
-        if (requestedView === "monthly") openMonthly();
+        if (requestedView === "monthly") {
+          openMonthly();
+          if (!publishScopes.length) $("onlineEntryStatus").textContent = "Penerbitan raport hanya untuk pemilik dan MT sesuai kelompok.";
+        }
         if (requestedView === "chat") openChat();
         if (requestedView === "workspace" && result.identity?.staff) $("teacherMode").click();
         if (requestedView === "workspace" && !result.identity?.staff)

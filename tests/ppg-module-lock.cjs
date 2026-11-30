@@ -114,7 +114,9 @@ const tick = () => new Promise((r) => setImmediate(r));
       .includes("123456"),
     "PIN is never stored",
   );
-  promise = access.gate("database");
+  assert.equal((await access.gate("database")).verified, true, "Verified Dashboard session enters Database without a dialog");
+  assert.equal(w.document.querySelector(".ubnb-module-lock"), null);
+  promise = access.gate("database", { requirePin: true });
   await tick();
   assert(
     !buttons().some((b) => b.textContent === "Set nanti"),
@@ -135,7 +137,8 @@ const tick = () => new Promise((r) => setImmediate(r));
     .querySelector("form")
     .dispatchEvent(new w.Event("submit", { cancelable: true }));
   assert.equal((await promise).verified, true);
-  promise = access.gate("ppg");
+  assert.equal((await access.gate("ppg")).verified, true, "Verified session returns to PPG without a dialog");
+  promise = access.gate("ppg", { requirePin: true });
   await tick();
   inputs = w.document.querySelectorAll("input");
   inputs[0].value = "123456";
@@ -143,7 +146,7 @@ const tick = () => new Promise((r) => setImmediate(r));
     .querySelector("form")
     .dispatchEvent(new w.Event("submit", { cancelable: true }));
   assert.equal((await promise).verified, true, "Same PIN enters PPG");
-  promise = access.gate("ppg");
+  promise = access.gate("ppg", { requirePin: true });
   await tick();
   access.clear();
   assert.equal(await promise, null);

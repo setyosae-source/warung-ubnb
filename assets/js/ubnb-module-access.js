@@ -85,6 +85,7 @@
         ENTRY,
         JSON.stringify({
           selected: selected.token,
+          verified: result.verified === true,
           entry: result.entry_token,
           expires_at: result.expires_at,
           profile: result.profile,
@@ -92,7 +93,7 @@
         }),
       );
   }
-  function gate(module, { requirePin = false } = {}) {
+  function gate(module, { requirePin = false, initial = false } = {}) {
     if (pending)
       return Promise.reject(
         Error("Selesaikan pemeriksaan kunci yang sedang terbuka."),
@@ -113,6 +114,17 @@
       try {
         if (!account)
           throw Error("Pilih nama di Dashboard Kelompok terlebih dahulu.");
+        const entry = storedEntry();
+        if (!requirePin && entry?.entry && entry.verified !== false && entry.selected === account && Date.parse(entry.expires_at) > Date.now()) {
+          try {
+            const reused = await rpc("ppg_online_access", { p_module: module, p_action: "reuse" }, { entry: entry.entry });
+            if (e !== epoch || account !== selected?.token) return finish(null);
+            if (module === "ppg") saveEntry(reused);
+            return finish(reused);
+          } catch {
+            if (e !== epoch || account !== selected?.token) return finish(null);
+          }
+        }
         const st = await rpc("ppg_online_access", { p_module: module });
         if (e !== epoch) {
           finish(null);
@@ -132,7 +144,7 @@
           fields = dialog.querySelector("[data-fields]"),
           actions = dialog.querySelector(".ubnb-module-actions"),
           error = dialog.querySelector("[data-error]");
-        const moduleName = module === "ppg" ? "PPG Online" : "Database";
+        const moduleName = initial ? "Dashboard Kelompok" : module === "ppg" ? "PPG Online" : "Database";
         let setup = false;
         function button(text, action, type = "button") {
           const b = document.createElement("button");
