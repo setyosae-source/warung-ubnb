@@ -121,6 +121,7 @@ function environment(html, options = {}) {
     calls.push({ rpc: n, args: a });
     let d = { ok: true };
     if (n === "ppg_monthly_report_access") d = {ok:true,scopes:!profile.ok ? [] : profile.scope === "Desa" ? ["Desa","PW1","PW2","PW3","PW4"] : [profile.scope]};
+    if (n === "ppg_monthly_recap" && a.p_action === "list") d = {ok:true,history:[],last_end:null};
     if (n === "raport_v2_publish") d = {ok:true,documents:7};
     if (n === "ppg_online_names") d = {ok:true,people:[{did:"UAT-person",nama:"UAT Person",group:"PW4"}]};
     if (n === "ppg_online_personal_report") d = {ok:true,events:[{date:"2026-11-20",name:"Sambung",status:"H"}],snapshot:options.personalSnapshot || null};
@@ -354,7 +355,7 @@ function evaluateScripts(env) {
     if(staff){
       assert.equal($("workspaceFrame"), null, "No embedded workspace");
       $("teacherMode").click();
-      assert.deepEqual(env.navigation, [{ method: "assign", path: "/ppg-online-workspace.html?v=19" }]);
+      assert.deepEqual(env.navigation, [{ method: "assign", path: "/ppg-online-workspace.html?v=20" }]);
       assert(!env.calls.some(c=>c.rpc==="ppg_online_staff_monitor"),"No replacement monitoring screen");
     }
     $("parentMode").click();assert.equal($("parent").hidden,false);
@@ -450,13 +451,13 @@ function evaluateScripts(env) {
   [...direct.w.document.querySelectorAll(".ubnb-module-lock button")]
     .find(b => b.textContent === "Set nanti").click();
   await tick();
-  assert.deepEqual(direct.navigation, [{ method: "replace", path: "/ppg-online-workspace.html?v=19" }]);
+  assert.deepEqual(direct.navigation, [{ method: "replace", path: "/ppg-online-workspace.html?v=20" }]);
   assert.deepEqual(direct.errors.map(e => e.message), []);
   direct.close();
 
   const workspace = environment(
     fs.readFileSync("ppg-online-workspace.html", "utf8"),
-    { path: "/ppg-online-workspace.html?v=19" },
+    { path: "/ppg-online-workspace.html?v=20" },
   );
   workspace.w.sessionStorage.setItem(
     "ubnb_module_identity_v13",
@@ -472,6 +473,9 @@ function evaluateScripts(env) {
     "ubnb_ppg_online_entry_v13",
     JSON.stringify({ selected: "UAT-selected", entry: "UAT-entry" }),
   );
+  assert(workspace.w.document.getElementById("login-wrap").hidden, "Legacy form starts hidden");
+  assert(workspace.w.document.getElementById("login-wrap").hasAttribute("inert"), "Legacy form cannot receive focus");
+  assert.match(workspace.w.document.querySelector("#ppg-workspace-status [role=status]").textContent, /Memuat ruang kerja/);
   evaluateScripts(workspace);
   await tick();
   await tick();
@@ -489,7 +493,27 @@ function evaluateScripts(env) {
     [],
     "Extracted workspace loads its original dependencies",
   );
+  assert.equal(workspace.w.document.getElementById("ppg-workspace-status"), null, "Loading state clears on successful entry");
   const button = id => workspace.w.document.getElementById(id);
+  const tab = page => workspace.w.document.querySelector(`.ppg-tab[data-page="${page}"]`);
+  assert.equal(tab("keluarga-anak"), null, "Family and child report has no staff tab");
+  workspace.w.kbmFamilyOpen();
+  assert.equal(button("kfr-page"), null, "Legacy staff report cannot open directly");
+  workspace.w.ppgOpenPage("laporan", tab("laporan"));
+  await tick();
+  const recap = button("ppg-monthly-recap");
+  assert(recap && !recap.hidden, "Laporan opens the monthly summary");
+  assert.equal(recap.querySelectorAll(".ppg56-report-card").length, 2);
+  assert.equal(recap.querySelector("[data-action=pdf]").hidden, true);
+  assert(workspace.calls.some(c => c.rpc === "ppg_monthly_recap" && c.args.p_action === "list"));
+  const archive = recap.querySelector("[data-action=legacy]");
+  archive.click();
+  assert.equal(archive.getAttribute("aria-expanded"), "true");
+  assert(button("ppg-page-laporan").classList.contains("ppg-recap-show-archive"));
+  workspace.w.ppgOpenPage("dashboard", tab("dashboard"));
+  await tick();
+  assert.equal(recap.hidden, true, "Summary is hidden outside Laporan");
+  assert.deepEqual(workspace.errors.map(e => e.message), []);
   workspace.w.ubnb69Menu.setupPPG();
   button("ppg69-door-btn").click();
   button("ppg69-switch").click();
@@ -523,7 +547,7 @@ function evaluateScripts(env) {
   evaluateScripts(picker);
   await tick();
   assert.equal(picker.w.document.getElementById("modePicker").hidden, false);
-  assert.match(picker.w.document.getElementById("staffModeLink").href, /ppg-online-workspace\.html\?v=19$/);
+  assert.match(picker.w.document.getElementById("staffModeLink").href, /ppg-online-workspace\.html\?v=20$/);
   assert.match(picker.w.document.querySelector("#modePicker a").href, /view=parent$/);
   assert(!picker.calls.some(c => c.rpc === "ppg_online_access"), "Mode picker does not prompt for PIN");
   assert.deepEqual(picker.errors.map(e => e.message), []);
@@ -543,6 +567,14 @@ function evaluateScripts(env) {
   assert.deepEqual(logout.errors.map(e => e.message), []);
   logout.close();
   workspace.close();
+  const expired = environment(fs.readFileSync("ppg-online-workspace.html", "utf8"), { path: "/ppg-online-workspace.html?v=20" });
+  evaluateScripts(expired);
+  await tick();
+  assert.match(expired.w.document.querySelector("#ppg-workspace-status [role=status]").textContent, /Masuk melalui PPG Online/);
+  assert.equal(expired.w.document.querySelector("#ppg-workspace-status a").hidden, false);
+  assert(expired.w.document.getElementById("login-wrap").hidden);
+  assert.deepEqual(expired.errors.map(e => e.message), []);
+  expired.close();
   console.log(
     "PASS: both actual Dashboard HTML entries defer PIN/data to module selection, retain Database initialization, and remove embedded PPG",
   );

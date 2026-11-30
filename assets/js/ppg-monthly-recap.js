@@ -257,25 +257,36 @@
     if (!active) return;
     const panel = document.createElement("section");
     panel.id = "ppg-monthly-recap";
-    panel.className = "ppg56-report-card";
+    panel.className = "ppg56-report-flow";
     panel.innerHTML = `
-      <div class="ppg56-report-card-head"><b>Rekap KBM Bulanan</b></div>
-      <div class="ppg56-report-body">
-        <form class="rr-controls">
-          <label>Kelompok <select data-field="scope"></select></label>
-          <label>Dari <input type="date" data-field="start" required></label>
-          <label>Sampai <input type="date" data-field="end" required></label>
-          <button type="submit">Buat draf</button>
-        </form>
-        <div class="rr-controls" style="margin:12px 0">
-          <label>Riwayat <select data-field="history"><option value="">Pilih periode</option></select></label>
-          <button type="button" data-action="refresh" hidden>Perbarui draf</button>
-          <button type="button" data-action="finalize" hidden>Finalkan</button>
-          <button type="button" data-action="pdf" hidden>Unduh PDF</button>
+      <section class="ppg56-report-card">
+        <div class="ppg56-report-card-head"><b>Rekap KBM Bulanan</b></div>
+        <div class="ppg56-report-body">
+          <form class="ppg56-generate-row ppg-monthly-fields">
+            <label>Kelompok <select data-field="scope"></select></label>
+            <label>Dari <input type="date" data-field="start" required></label>
+            <label>Sampai <input type="date" data-field="end" required></label>
+            <button type="submit" class="ppg56-report-btn primary">Buat draf</button>
+          </form>
         </div>
-        <p role="status" data-field="status"></p>
-        <div class="rr-table-wrap" data-field="preview" hidden></div>
-        <button type="button" data-action="legacy" aria-expanded="false" aria-controls="ppg-page-laporan">PDF Presentasi &amp; riwayat sebelumnya</button>
+      </section>
+      <section class="ppg56-report-card">
+        <div class="ppg56-report-card-head"><b>Riwayat Rekap KBM Bulanan</b></div>
+        <div class="ppg56-report-body">
+          <div class="ppg56-generate-row ppg-monthly-fields">
+            <label>Periode <select data-field="history"><option value="">Pilih periode</option></select></label>
+            <div class="ppg56-report-buttons">
+              <button type="button" class="ppg56-report-btn" data-action="refresh" hidden>Perbarui draf</button>
+              <button type="button" class="ppg56-report-btn" data-action="finalize" hidden>Finalkan</button>
+              <button type="button" class="ppg56-report-btn primary" data-action="pdf" hidden>Unduh PDF</button>
+            </div>
+          </div>
+          <p class="ppg56-report-note ppg-monthly-status" role="status" data-field="status"></p>
+          <div class="rr-table-wrap" data-field="preview" hidden></div>
+        </div>
+      </section>
+      <div class="ppg56-report-buttons">
+        <button type="button" class="ppg56-report-btn" data-action="legacy" aria-expanded="false" aria-controls="ppg-page-laporan">PDF Presentasi &amp; riwayat sebelumnya</button>
       </div>`;
     page.before(panel);
     const el = key => panel.querySelector("[data-field=" + key + "]");

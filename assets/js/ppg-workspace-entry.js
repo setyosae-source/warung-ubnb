@@ -1,7 +1,6 @@
 (function () {
   "use strict";
   const access = window.UBNBModuleAccess;
-  access.configure(SURL, SKEY);
   const hidePortal = () => {
     const p = document?.getElementById("ppg-portal");
     if (p?.classList.contains("show")) p.classList.remove("show");
@@ -18,7 +17,9 @@
     location.replace("/ppg-online/?view=logout");
   };
   async function start() {
+    const loading = document.getElementById("ppg-workspace-status");
     try {
+      access.configure(SURL, SKEY);
       const selected = await access.resume(),
         entry = access.storedEntry();
       if (!selected || !entry || entry.selected !== selected.token)
@@ -42,6 +43,7 @@
       await init();
       hidePortal();
       window.ppgChoosePPG();
+      loading.remove();
       const request = (name, args) => access.rpc(name, args, { entry: entry.entry });
       const permission = await request("ppg_monthly_report_access", {}).catch(() => ({ scopes: [] }));
       const reportScopes = (permission.scopes || []).filter(s => /^PW[1-4]$/.test(s));
@@ -82,15 +84,10 @@
         once: true,
       });
     } catch (e) {
-      document.getElementById("login-wrap")?.remove();
-      const msg = document.createElement("p");
-      msg.textContent = e.message;
-      msg.style.cssText = "padding:24px;font:16px system-ui";
-      const back = document.createElement("a");
-      back.href = modesPage;
-      back.textContent = "Kembali ke PPG Online";
-      msg.append(document.createElement("br"), back);
-      document.body.append(msg);
+      if (!loading.isConnected) return;
+      loading.querySelector('[role="status"]').textContent =
+        e.message || "Ruang kerja PPG Perwira belum dapat dibuka.";
+      loading.querySelector("a").hidden = false;
     }
   }
   if (document.readyState === "loading")

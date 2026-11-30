@@ -1547,7 +1547,7 @@
     }
   };
 
-  const workspacePage = "/ppg-online-workspace.html?v=19";
+  const workspacePage = "/ppg-online-workspace.html?v=20";
   const requestedView = new URLSearchParams(location.search).get("view");
   let entryToken = "";
   UBNBModuleAccess.configure(SURL, SKEY);
