@@ -2,15 +2,20 @@ const fs = require("node:fs"),
   vm = require("node:vm"),
   assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
+const { implForWrapper } = require("jsdom/lib/jsdom/living/generated/utils");
 const tick = () => new Promise((r) => setImmediate(r));
 function environment(html, options = {}) {
   const dom = new JSDOM(html, {
-      url: "https://ubnb.pw/dashboard-kelompok.html",
+      url: new URL(options.path || "/dashboard-kelompok.html", "https://ubnb.pw").href,
       runScripts: "outside-only",
     }),
     w = dom.window,
     calls = [],
-    errors = [];
+    errors = [],
+    navigation = [];
+  const location = implForWrapper(w.location);
+  for (const method of ["assign", "replace"])
+    location[method] = (path) => navigation.push({ method, path });
   let alive = true;
   const observers = [];
   const Observer = w.MutationObserver;
@@ -172,6 +177,7 @@ function environment(html, options = {}) {
     w,
     calls,
     errors,
+    navigation,
     close() {
       alive = false;
       for (const observer of observers) observer.disconnect();
@@ -329,7 +335,7 @@ function evaluateScripts(env) {
   );
   online.close();
   for (const staff of [false,true]) {
-    const env=environment(fs.readFileSync("ppg-online.html","utf8"),{identity:{parent:false,staff,workspace:staff,family_token:null},chat:true,personalSnapshot:{start:"2026-11-01",end:"2026-11-28",personal:true,name:"UAT Personal",parents:[],children:[]}});
+    const env=environment(fs.readFileSync("ppg-online.html","utf8"),{path:"/ppg-online/?view=parent",identity:{parent:false,staff,workspace:staff,family_token:null},chat:true,personalSnapshot:{start:"2026-11-01",end:"2026-11-28",personal:true,name:"UAT Personal",parents:[],children:[]}});
     env.w.sessionStorage.setItem("ubnb_module_identity_v13",JSON.stringify({did:"UAT-person",token:"UAT-selected",expires_at:new Date(Date.now()+3600000).toISOString()}));
     evaluateScripts(env);await tick();await tick();
     [...env.w.document.querySelectorAll(".ubnb-module-lock button")].find(b=>b.textContent==="Set nanti").click();
@@ -345,8 +351,9 @@ function evaluateScripts(env) {
     env.w.UBNBRaportPDF={render(snapshot){renderedSnapshot=snapshot;return{save(){}}}};
     $("savePdf").click();assert.equal(renderedSnapshot.name,"UAT Personal","PDF uses personal snapshot");
     if(staff){
-      assert.match($("workspaceFrame").getAttribute("src"),/ppg-online-workspace/);
-      assert.equal($("workspacePanel").hidden,false,"Old PPG opens directly");
+      assert.equal($("workspaceFrame"), null, "No embedded workspace");
+      $("teacherMode").click();
+      assert.deepEqual(env.navigation, [{ method: "assign", path: "/ppg-online-workspace.html?v=16" }]);
       assert(!env.calls.some(c=>c.rpc==="ppg_online_staff_monitor"),"No replacement monitoring screen");
     }
     $("parentMode").click();assert.equal($("parent").hidden,false);
@@ -389,7 +396,7 @@ function evaluateScripts(env) {
     env.close();
   }
   for (const scope of ["PW4", "Desa", "denied", "needs-pin"]) {
-    const env=environment(fs.readFileSync("ppg-online.html","utf8"),{identity:{parent:false,staff:scope!=="denied",workspace:scope!=="denied",family_token:null},profile:scope==="denied"?{ok:false}:{scope:scope==="needs-pin"?"PW4":scope},publishGrant:scope!=="needs-pin"});
+    const env=environment(fs.readFileSync("ppg-online.html","utf8"),{path:"/ppg-online/?view=monthly",identity:{parent:false,staff:scope!=="denied",workspace:scope!=="denied",family_token:null},profile:scope==="denied"?{ok:false}:{scope:scope==="needs-pin"?"PW4":scope},publishGrant:scope!=="needs-pin"});
     env.w.sessionStorage.setItem("ubnb_module_identity_v13",JSON.stringify({did:"UAT-person",token:"UAT-selected",expires_at:new Date(Date.now()+3600000).toISOString()}));
     evaluateScripts(env);await tick();await tick();
     [...env.w.document.querySelectorAll(".ubnb-module-lock button")].find(b=>b.textContent==="Set nanti").click();
@@ -399,8 +406,7 @@ function evaluateScripts(env) {
     if(scope==="denied") {
       assert.equal($("monthlyMode").hidden,true,"No publication UI for non-pengurus");
     } else {
-      $("monthlyMode").click();
-      assert.equal($("monthlyPanel").hidden,false);
+      assert.equal($("monthlyPanel").hidden,false,"Workspace report link opens publication");
       assert.equal($("teacher").hidden,true);
       assert.equal($("monthlyScope").options.length,scope==="Desa"?5:1,"Scope follows server profile");
       $("monthlyStart").value="2026-11-01";$("monthlyEnd").value="2026-11-28";
@@ -431,8 +437,25 @@ function evaluateScripts(env) {
     assert.deepEqual(env.errors.map(e=>e.message),[]);
     env.close();
   }
+  const direct = environment(fs.readFileSync("ppg-online/index.html", "utf8"), {
+    path: "/ppg-online/",
+    identity: { parent: false, staff: true, workspace: true, family_token: null },
+  });
+  direct.w.sessionStorage.setItem("ubnb_module_identity_v13", JSON.stringify({
+    did: "UAT-person", token: "UAT-selected", expires_at: new Date(Date.now() + 3600000).toISOString(),
+  }));
+  evaluateScripts(direct);
+  await tick();
+  [...direct.w.document.querySelectorAll(".ubnb-module-lock button")]
+    .find(b => b.textContent === "Set nanti").click();
+  await tick();
+  assert.deepEqual(direct.navigation, [{ method: "replace", path: "/ppg-online-workspace.html?v=16" }]);
+  assert.deepEqual(direct.errors.map(e => e.message), []);
+  direct.close();
+
   const workspace = environment(
     fs.readFileSync("ppg-online-workspace.html", "utf8"),
+    { path: "/ppg-online-workspace.html?v=16" },
   );
   workspace.w.sessionStorage.setItem(
     "ubnb_module_identity_v13",
@@ -465,6 +488,28 @@ function evaluateScripts(env) {
     [],
     "Extracted workspace loads its original dependencies",
   );
+  workspace.w.ppgBackPortal();
+  workspace.w.ppgChooseDatabase();
+  workspace.w.keluar();
+  assert.deepEqual(workspace.navigation, [
+    { method: "assign", path: "/ppg-online/?view=parent" },
+    { method: "assign", path: "/dashboard-kelompok.html?modules=1" },
+    { method: "replace", path: "/ppg-online/?view=logout" },
+  ]);
+  assert.equal(workspace.w.sessionStorage.getItem("ubnb_ppg_workspace_logout"), "UAT-selected");
+  const logout = environment(fs.readFileSync("ppg-online/index.html", "utf8"), {
+    path: "/ppg-online/?view=logout",
+  });
+  for (const key of ["ubnb_module_identity_v13", "ubnb_ppg_online_entry_v13", "ubnb_ppg_workspace_logout"])
+    logout.w.sessionStorage.setItem(key, workspace.w.sessionStorage.getItem(key));
+  evaluateScripts(logout);
+  await tick();
+  assert.deepEqual(logout.navigation, [{ method: "replace", path: "/dashboard-kelompok.html" }]);
+  assert.equal(logout.w.sessionStorage.getItem("ubnb_module_identity_v13"), null);
+  assert.equal(logout.w.sessionStorage.getItem("ubnb_ppg_online_entry_v13"), null);
+  assert(!logout.calls.some(c => c.rpc === "ppg_online_access"), "Logout does not prompt for PIN");
+  assert.deepEqual(logout.errors.map(e => e.message), []);
+  logout.close();
   workspace.close();
   console.log(
     "PASS: both actual Dashboard HTML entries defer PIN/data to module selection, retain Database initialization, and remove embedded PPG",

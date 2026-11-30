@@ -8,11 +8,14 @@
   };
   window.ppgShowPortal = hidePortal;
   window.ppgChooseDatabase = () =>
-    parent.postMessage({ type: "ubnb-ppg-modules" }, location.origin);
+    location.assign("/dashboard-kelompok.html?modules=1");
   window.ppgBackPortal = () =>
-    parent.postMessage({ type: "ubnb-ppg-back" }, location.origin);
-  window.keluar = () =>
-    parent.postMessage({ type: "ubnb-ppg-logout" }, location.origin);
+    location.assign("/ppg-online/?view=parent");
+  window.keluar = () => {
+    const selected = access.identity;
+    if (selected) sessionStorage.setItem("ubnb_ppg_workspace_logout", selected.token);
+    location.replace("/ppg-online/?view=logout");
+  };
   async function start() {
     try {
       const selected = await access.resume(),
@@ -48,7 +51,7 @@
         title.textContent = "Laporan";
         b.type = "button";
         b.textContent = "Raport Bulanan";
-        b.onclick = () => parent.postMessage({type: "ubnb-ppg-monthly"}, location.origin);
+        b.onclick = () => location.assign("/ppg-online/?view=monthly");
         details.append(title, b);
         menu.append(details);
       }
@@ -68,6 +71,10 @@
       const msg = document.createElement("p");
       msg.textContent = e.message;
       msg.style.cssText = "padding:24px;font:16px system-ui";
+      const back = document.createElement("a");
+      back.href = "/ppg-online/?view=parent";
+      back.textContent = "Kembali ke PPG Online";
+      msg.append(document.createElement("br"), back);
       document.body.append(msg);
     }
   }
