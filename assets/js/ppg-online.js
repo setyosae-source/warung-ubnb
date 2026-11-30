@@ -193,14 +193,9 @@
       }[s] || s
     );
   }
-  function relevant() {
-    const c = data?.family.children.find((c) => c.did === $("child").value);
-    if (!c) return [];
-    return (data.sessions || []).filter(
-      (s) =>
-        (s.students || []).some((x) => x.did === c.did) ||
-        norm(s.className) === norm(c.cls) ||
-        (s.classLearning || []).some((x) => norm(x.className) === norm(c.cls)),
+  function relevant(childId) {
+    return (data.sessions || []).filter((s) =>
+      (s.students || []).some((student) => student.did === childId),
     );
   }
   function render() {
@@ -208,7 +203,7 @@
     const selected = data.family.children.find(c => c.did === $("child").value);
     $("selectedChildName").textContent = selected ? selected.nama + " · " + selected.cls : "";
     $("childCalendarSection").hidden = !selected;
-    const ss = relevant(),
+    const ss = selected ? relevant(selected.did) : [],
       days = new Set(ss.map((s) => s.date)),
       el = $("calendar");
     el.replaceChildren();
@@ -261,33 +256,36 @@
   }
   function show(date, scroll) {
     const id = $("child").value;
+    const child = data.family.children.find((c) => c.did === id);
+    if (!child) return;
     $("date").textContent = new Date(date + "T12:00:00Z").toLocaleDateString(
       "id-ID",
       { dateStyle: "full", timeZone: "UTC" },
     );
     const el = $("sessions");
     el.replaceChildren();
-    for (const s of relevant().filter((s) => s.date === date)) {
+    for (const s of relevant(id).filter((s) => s.date === date)) {
       const box = document.createElement("section"),
         st = (s.students || []).find((x) => x.did === id);
-      add(box, "Kelas", s.className);
-      add(box, "Kehadiran", st?.status || "Belum diabsen");
+      const className = st.className || st.kelas || child.cls || s.className;
+      const classLearning = (s.classLearning || []).filter(
+        (row) => norm(row.className) === norm(className),
+      );
+      const sessionTeachers = data.sessionTeachers?.[s.id];
+      const presentTeachers = (sessionTeachers?.teachers || []).filter(Boolean);
+      add(box, "Kelas", norm(className));
+      add(box, "Kehadiran", st.status || "Belum diabsen");
       add(
         box,
         "Guru",
-        [
-          ...new Set(
-            [
-              data.sessionTeachers?.[s.id]?.teacherName,
-              ...(data.sessionTeachers?.[s.id]?.teachers || []),
-            ].filter(Boolean),
-          ),
-        ].join(", ") || "Belum tercatat",
+        presentTeachers.length
+          ? [...new Set(presentTeachers)].join(", ")
+          : sessionTeachers?.teacherName,
       );
       add(
         box,
         "Materi umum",
-        formatValue(s.generalMaterials).trim() || formatClassLearning(s.classLearning),
+        formatClassLearning(classLearning) || s.generalMaterials,
       );
       add(box, "Materi khusus", s.studentMaterials?.[id]);
       add(box, "Catatan", s.studentNotes?.[id]);
