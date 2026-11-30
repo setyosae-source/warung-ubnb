@@ -20,8 +20,8 @@ function render(snapshot,JsPDF=root.jspdf?.jsPDF){
  function text(t,size=10,bold=false){const lines=doc.splitTextToSize(String(t||''),W-2*M);space(lines.length*size*.42+2);doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(size);doc.text(lines,M,y);y+=lines.length*size*.42+2;}
  function table(opts){doc.autoTable({startY:y,margin:{top:12,bottom:12,left:M,right:M},theme:'grid',styles:{fontSize:9,cellPadding:1.2,lineColor:[145,145,145],lineWidth:.15,textColor:[20,20,20],overflow:'linebreak'},headStyles:{fillColor:[255,255,255],textColor:[20,20,20],fontStyle:'bold'},...opts});y=doc.lastAutoTable.finalY+5;}
  doc.setFontSize(15);doc.setFont('helvetica','bold');doc.text('REKAP KEHADIRAN',W/2,y,{align:'center'});y+=6;doc.setFontSize(10);doc.text('PPG DESA PERWIRA',W/2,y,{align:'center'});y+=6;
- text('Periode: '+fmt(start)+' - '+fmt(end));if(!sym)text('Keluarga: '+name+' | Kelompok: '+group);
- if(!sym){text('A. PERFORMA KEHADIRAN ORANG TUA',11,true);
+ text('Periode: '+fmt(start)+' - '+fmt(end));if(!sym)text((snapshot.personal?'Nama: ':'Keluarga: ')+name+' | Kelompok: '+group);
+ if(!sym){text(snapshot.personal?'KETERTIBAN KEHADIRAN PRIBADI':'A. PERFORMA KEHADIRAN ORANG TUA',11,true);
  const parents=(snapshot.parents||[]).map(p=>({...p,events:(p.events||[]).filter(e=>e.date>=start&&e.date<=end)}));
  const eventKey=e=>String(e.id??(e.date+'|'+e.name));
  const all=[...new Map(parents.flatMap(p=>p.events.map(e=>[eventKey(e),e]))).values()].sort((a,b)=>a.date.localeCompare(b.date)||String(a.id??a.name).localeCompare(String(b.id??b.name),undefined,{numeric:true}));
@@ -38,8 +38,8 @@ function render(snapshot,JsPDF=root.jspdf?.jsPDF){
  table({head:heads,body,tableWidth,showHead:'everyPage',styles:{fontSize:8,cellPadding:.9,halign:'center',valign:'middle',lineWidth:.15,lineColor:[145,145,145],textColor:[20,20,20],overflow:'linebreak'},columnStyles:Object.fromEntries([[0,{cellWidth:nameWidth,halign:'left'}],...events.map((e,i)=>[i+1,{cellWidth:eventWidth}]),...widths.map((w,i)=>[events.length+1+i,{cellWidth:w}])]),didParseCell(h){const c=h.column.index;if(c===0)h.cell.styles.halign='left';if(h.section==='head'&&c>0&&c<=events.length&&[0,6].includes(day(events[c-1].date)))h.cell.styles.fillColor=[225,229,235];if(h.section==='body'){if(c>events.length){h.cell.styles.fillColor=[240,240,240];h.cell.styles.fontStyle='bold';}else if(c>0){const v=h.cell.raw==='TK'?'T':h.cell.raw;if(colors[v])h.cell.styles.fillColor=colors[v];}}}});
  }
  }
- if(!sym)y+=8;
- space(22);text((sym?'':'B. ')+'PERFORMA KEHADIRAN ANAK',11,true);
+ if(!snapshot.personal){if(!sym)y+=8;
+ space(22);text((sym?'':'B. ')+'PERFORMA KEHADIRAN ANAK',11,true);}
  const cardX=M,cardW=W-2*M,pad=3,labelWidth=18;
  const dayWidth=(cardW-2*pad-labelWidth)/14;
  const groups=[...new Set(ds.map(d=>d.slice(0,7)))].flatMap(m=>{const days=ds.filter(d=>d.startsWith(m));return Array.from({length:Math.ceil(days.length/14)},(_,i)=>({m,dd:days.slice(i*14,(i+1)*14)}));});

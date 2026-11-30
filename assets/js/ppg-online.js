@@ -8,7 +8,8 @@
     seq = 0,
     publishProfile = null,
     publishGrant = "",
-    publishing = false;
+    publishing = false,
+    personalSnapshot = null;
   const today = new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Asia/Jakarta",
   }).format(new Date());
@@ -25,6 +26,7 @@
   $("ppgNavigation").append($("modeNav"));
   function markMode(mode) {
     document.body.classList.toggle("staff-mode", mode === "teacher");
+    document.body.classList.toggle("chat-mode", mode === "chat");
     if (mode !== "monthly") $("monthlyPanel").hidden = true;
     for (const id of ["parent", "teacher", "chat", "monthly"]) {
       if (id === mode) $(id + "Mode").setAttribute("aria-current", "page");
@@ -94,6 +96,7 @@
       if (account !== accountToken) return;
       status.textContent = "Berhasil menerbitkan " + result.documents + " raport · " + scope + " · " + start + " s.d. " + end + ". Orang tua dapat membuka PDF pada bagian Raport bulanan.";
       if (identity.parent && token) await load();
+      else await loadPersonal();
     } catch (e) {
       if (account === accountToken) status.textContent = e.message;
     } finally {
@@ -103,6 +106,13 @@
   };
   async function load() {
     const n = ++seq;
+    personalSnapshot = null;
+    data = null;
+    clearPdf();
+    $("personalReport").hidden = true;
+    $("reportHeading").textContent = "1. Raport bulanan";
+    for (const id of ["period", "pdf", "savePdf"]) $(id).hidden = false;
+    $("pdf").disabled = $("savePdf").disabled = true;
     $("status").textContent = "Memuat KBM…";
     $("calendar").replaceChildren();
     $("detail").hidden = true;
@@ -138,15 +148,24 @@
   let personalSeq = 0;
   async function loadPersonal() {
     const n = ++personalSeq, g = identityGeneration;
+    ++seq;
+    data = null;
     $("personalReport").hidden = false;
     $("reportHeading").textContent = "1. Raport bulanan ketertiban saya";
     $("family").textContent = identity?.name || "";
     for (const id of ["period", "pdf", "savePdf", "pdfStatus", "pdfViewer", "childCalendarSection", "detail"]) $(id).hidden = true;
+    personalSnapshot = null;
+    clearPdf();
+    $("pdf").disabled = $("savePdf").disabled = true;
     $("personalStatus").textContent = "Memuat ketertiban…";
     $("personalAttendance").replaceChildren();
     try {
       const d = await rpc("ppg_online_personal_report", { p_month: $("personalMonth").value });
       if (n !== personalSeq || g !== identityGeneration) return;
+      personalSnapshot = d.snapshot || null;
+      $("pdf").hidden = $("savePdf").hidden = $("period").hidden = false;
+      $("pdf").disabled = $("savePdf").disabled = !personalSnapshot;
+      $("period").textContent = personalSnapshot ? "Raport resmi · " + personalSnapshot.start + " s.d. " + personalSnapshot.end : "Raport PDF belum diterbitkan pengurus untuk bulan ini.";
       const events = d.events || [], count = {H:0,I:0,S:0,T:0};
       for (const e of events) count[e.status in count ? e.status : "T"]++;
       $("personalStatus").textContent = events.length ? `Hadir ${count.H} · Izin ${count.I} · Sakit ${count.S} · Tanpa keterangan ${count.T} · Kehadiran ${(100*count.H/events.length).toLocaleString("id-ID",{maximumFractionDigits:1})}%` : "Belum ada kegiatan wajib pada bulan ini.";
@@ -280,9 +299,67 @@
   let chatToken = "",
     activeThread = null,
     chatTimer = null,
-    chatGeneration = 0;
+    chatGeneration = 0,
+    chatReadSeq = 0,
+    chatThreads = [],
+    chatListSignature = "";
+  const chatDrafts = new Map();
+  function openChatDialog(id) {
+    const dialog = $(id);
+    dialog.querySelector(".chat-dialog-status")?.remove();
+    if (!dialog.open) {
+      if (typeof dialog.showModal === "function") dialog.showModal();
+      else dialog.setAttribute("open", "");
+    }
+  }
+  function closeChatDialog(id) {
+    const dialog = $(id);
+    if (typeof dialog.close === "function") dialog.close();
+    else dialog.removeAttribute("open");
+  }
+  for (const b of document.querySelectorAll("[data-chat-close]")) b.onclick = () => closeChatDialog(b.dataset.chatClose);
+  $("chatNewGroup").onclick = $("chatEmptyNew").onclick = () => { openChatDialog("newChat"); if ($("chatChild").value) $("chatContacts").click(); };
+  $("chatAttach").onclick = () => openChatDialog("chatPhotoDialog");
+  $("chatInfoOpen").onclick = $("chatRoomMenu").onclick = () => openChatDialog("chatInfo");
+  $("chatBack").onclick = () => { $("chatPanel").classList.remove("room-open"); $("chatSearch").focus(); };
+  $("chatSearch").oninput = () => renderChatList();
+  $("chatBody").oninput = () => { const el = $("chatBody"); el.style.height = "auto"; el.style.height = Math.min(el.scrollHeight || 44, 140) + "px"; };
+  $("chatBody").onkeydown = e => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && window.matchMedia("(min-width: 761px)").matches) {
+      e.preventDefault(); $("chatSend").requestSubmit();
+    }
+  };
+  function chatInitials(name) { return String(name || "K").trim().split(/\s+/).slice(0,2).map(x => x[0]).join("").toUpperCase(); }
+  function renderChatList() {
+    const query = $("chatSearch").value.trim().toLocaleLowerCase("id-ID");
+    const signature = JSON.stringify([chatThreads, query, activeThread]);
+    if (signature === chatListSignature) return;
+    chatListSignature = signature;
+    const el = $("chatList"); el.replaceChildren();
+    for (const t of chatThreads.filter(t => [t.topic,t.child_name,...(t.participants || [])].join(" ").toLocaleLowerCase("id-ID").includes(query))) {
+      const b = document.createElement("button"), avatar = document.createElement("span"), content = document.createElement("span"), title = document.createElement("b"), preview = document.createElement("small"), meta = document.createElement("span");
+      b.type = "button"; b.className = "chat-list-item";
+      avatar.className = "chat-avatar"; avatar.textContent = chatInitials(t.topic);
+      content.className = "chat-list-content";
+      title.textContent = t.topic;
+      preview.textContent = t.last_body || [t.child_name,...(t.participants || [])].filter(Boolean).join(" · ");
+      content.append(title,preview); meta.className = "chat-list-meta";
+      if (t.last_at && !Number.isNaN(Date.parse(t.last_at))) {
+        const time = document.createElement("time");time.textContent = new Date(t.last_at).toLocaleTimeString("id-ID",{timeZone:"Asia/Jakarta",hour:"2-digit",minute:"2-digit"});meta.append(time);
+      }
+      if (t.unread) { const unread = document.createElement("span");unread.className = "chat-unread";unread.textContent = t.unread;meta.append(unread); }
+      b.append(avatar,content,meta);b.classList.toggle("active",activeThread === t.id);
+      b.onclick = () => readThread(t).catch(chatError);el.append(b);
+    }
+    if (!el.children.length) { const p = document.createElement("p");p.className = "chat-list-empty";p.textContent = query ? "Grup tidak ditemukan." : "Belum ada grup. Mulai konsultasi untuk membuat grup pertama.";el.append(p); }
+  }
   const chatError = (e) => {
     $("chatStatus").textContent = e.message;
+    for (const dialog of document.querySelectorAll(".chat-dialog[open]")) {
+      let msg = dialog.querySelector(".chat-dialog-status");
+      if (!msg) { msg = document.createElement("p");msg.className = "chat-dialog-status";msg.setAttribute("role","status");dialog.append(msg); }
+      msg.textContent = e.message;
+    }
   };
   async function chatCall(action, args = {}) {
     return privateRpc("ppg_online_chat", { p_action: action, ...args });
@@ -322,41 +399,36 @@
     const g = chatGeneration,
       d = await chatCall("list");
     if (g !== chatGeneration) return;
-    const el = $("chatList");
-    el.replaceChildren();
-    let unread = 0;
-    for (const t of d.threads || []) {
-      unread += Number(t.unread || 0);
-      const b = document.createElement("button");
-      const title = document.createElement("b"), people = document.createElement("small");
-      title.textContent = t.topic + (t.unread ? " (" + t.unread + " baru)" : "");
-      people.textContent = [t.child_name, ...(t.participants || [])].filter(Boolean).join(" · ");
-      b.append(title, people);
-      b.classList.toggle("active", activeThread === t.id);
-      b.onclick = () => readThread(t).catch(chatError);
-      el.append(b);
-    }
+    chatThreads = d.threads || [];
+    const unread = chatThreads.reduce((n,t) => n + Number(t.unread || 0), 0);
     $("chatBadge").textContent = unread ? "(" + unread + ")" : "";
-    if (!d.threads?.length) el.textContent = "Belum ada percakapan.";
+    renderChatList();
   }
-  async function readThread(t) {
-    const g = chatGeneration;
+  async function readThread(t, focus = true) {
+    const g = chatGeneration, request = ++chatReadSeq;
+    t = {...chatThreads.find(x => x.id === t.id), ...t};
+    if (focus) $("chatPanel").classList.add("room-open");
     if (activeThread !== t.id) {
+      if (activeThread) chatDrafts.set(activeThread, $("chatBody").value);
       $("chatMessages").replaceChildren();
       delete $("chatMessages").dataset.signature;
       $("followupTasks").replaceChildren();
       $("followupAssignee").replaceChildren();
       $("followupForm").reset();
-      $("chatBody").value = "";
+      $("chatBody").value = chatDrafts.get(t.id) || "";
       $("chatPhoto").value = "";
     }
     activeThread = t.id;
     $("chatTitle").textContent = t.topic;
+    $("chatAvatar").textContent = chatInitials(t.topic);
+    $("chatMembers").textContent = (t.participants || []).join(", ");
+    $("chatInfoTitle").textContent = t.topic;
+    $("chatInfoMembers").textContent = (t.participants || []).join(", ");
     $("chatRoom").hidden = false;
     $("chatEmpty").hidden = true;
-    $("newChat").open = false;
+    closeChatDialog("newChat");
     const d = await chatCall("read", { p_thread: t.id });
-    if (g !== chatGeneration || activeThread !== t.id) return;
+    if (g !== chatGeneration || activeThread !== t.id || request !== chatReadSeq) return;
     const el = $("chatMessages"),
       nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 90,
       previousScroll = el.scrollTop,
@@ -364,14 +436,19 @@
     const changed = el.dataset.signature !== signature;
     if (changed) {
       el.replaceChildren();
+      let previousDay = "";
       for (const m of d.messages || []) {
+        if (m.created_at && !Number.isNaN(Date.parse(m.created_at))) {
+          const day = new Intl.DateTimeFormat("id-ID",{timeZone:"Asia/Jakarta",day:"numeric",month:"long",year:"numeric"}).format(new Date(m.created_at));
+          if (day !== previousDay) { const label = document.createElement("div");label.className = "chat-day";label.textContent = day;el.append(label);previousDay = day; }
+        }
         const div = document.createElement("article"), sender = document.createElement("b"), body = document.createElement("p"), time = document.createElement("time");
         div.className = "chat-message" + (m.mine ? " mine" : "");
         sender.textContent = m.sender;
         body.textContent = m.body;
         if (m.created_at && !Number.isNaN(Date.parse(m.created_at))) {
           time.dateTime = m.created_at;
-          time.textContent = new Date(m.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+          time.textContent = new Date(m.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" });
         }
         div.append(sender, body, time);
         div.dataset.message = String(m.id);
@@ -380,9 +457,9 @@
       el.dataset.signature = signature;
     }
     await loadThreadPhotos(t.id, g);
-    if (g !== chatGeneration || activeThread !== t.id) return;
+    if (g !== chatGeneration || activeThread !== t.id || request !== chatReadSeq) return;
     await loadFollowups(t.id, g);
-    if (g !== chatGeneration || activeThread !== t.id) return;
+    if (g !== chatGeneration || activeThread !== t.id || request !== chatReadSeq) return;
     if (changed) el.scrollTop = nearBottom ? el.scrollHeight : previousScroll;
     await refreshChat();
   }
@@ -451,6 +528,9 @@
       await chatCall("send", { p_thread: id, p_body: $("chatBody").value });
       if (g !== chatGeneration || activeThread !== id) return;
       $("chatBody").value = "";
+      chatDrafts.delete(id);
+      $("chatBody").style.height = "auto";
+      $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
       if (activeThread === id)
         await readThread({ id, topic: $("chatTitle").textContent });
     } catch (e) {
@@ -463,8 +543,13 @@
     ++chatGeneration;
     chatToken = "";
     activeThread = null;
+    chatDrafts.clear(); chatThreads = []; chatListSignature = "";
+    $("chatPanel").classList.remove("room-open");
+    $("chatSearch").value = "";
+    for (const id of ["newChat", "chatInfo", "chatPhotoDialog"]) closeChatDialog(id);
     clearInterval(chatTimer);
     $("chatApp").hidden = true;
+    $("chatPanel").classList.remove("chat-ready");
     $("chatLogin").hidden = false;
     $("chatRoom").hidden = true;
     $("chatEmpty").hidden = false;
@@ -503,7 +588,7 @@
     if (g !== chatGeneration) return;
     const e = $("chatChild"),
       prev = $("child").value || e.value;
-    e.replaceChildren(new Option("Pilih generus", ""));
+    e.replaceChildren(new Option("Pilih anak", ""));
     for (const c of d.children || [])
       e.add(
         new Option(c.nama + " · " + c.group + " · " + (c.class || ""), c.did),
@@ -515,6 +600,7 @@
   $("chatChild").onchange = () => {
     $("chatPeople").replaceChildren();
     $("chatPeople").dataset.child = "";
+    if ($("chatChild").value) $("chatContacts").click();
   };
   async function loadThreadPhotos(id, g) {
     const d = await privateRpc("ppg_online_photos", {
@@ -596,6 +682,7 @@
       });
       if (g !== chatGeneration || id !== activeThread) return;
       $("chatPhoto").value = "";
+      closeChatDialog("chatPhotoDialog");
       if (g === chatGeneration && id === activeThread)
         await readThread({ id, topic: $("chatTitle").textContent });
     } catch (e) {
@@ -607,7 +694,7 @@
   const oldExit = $("chatExit").onclick;
   $("chatExit").onclick = () => {
     oldExit();
-    $("chatChild").replaceChildren(new Option("Pilih generus", ""));
+    $("chatChild").replaceChildren(new Option("Pilih anak", ""));
     $("chatPhoto").value = "";
   };
   let staffRows = [],
@@ -1038,6 +1125,11 @@
       p_thread: id,
     });
     if (g !== chatGeneration || id !== activeThread) return;
+    if (d.participants?.length) {
+      const names = d.participants.map(p => p.nama).join(", ");
+      $("chatMembers").textContent = names;
+      $("chatInfoMembers").textContent = names;
+    }
     const el = $("followupTasks"),
       sel = $("followupAssignee"),
       prev = sel.value;
@@ -1195,8 +1287,9 @@
   }
   function makePdf(download) {
     try {
-      if (!data?.snapshot) return;
-      const doc = UBNBRaportPDF.render(data.snapshot);
+      const snapshot = personalSnapshot || data?.snapshot;
+      if (!snapshot) return;
+      const doc = UBNBRaportPDF.render(snapshot);
       if (download) {
         doc.save("Raport-PPG.pdf");
         return;
@@ -1226,8 +1319,9 @@
   function startChatTimer() {
     clearInterval(chatTimer);
     lastPrivateActivity = Date.now();
+    let polling = false;
     chatTimer = setInterval(async () => {
-      if (!chatToken) return;
+      if (!chatToken || polling) return;
       if (Date.now() - lastPrivateActivity > 10 * 60 * 1000) {
         $("chatExit").click();
         $("chatStatus").textContent =
@@ -1235,15 +1329,18 @@
         return;
       }
       if (document.hidden) return;
+      polling = true;
       try {
         if (activeThread && !$("chatPanel").hidden)
           await readThread({
             id: activeThread,
             topic: $("chatTitle").textContent,
-          });
+          }, false);
         else await refreshChat();
       } catch (e) {
         chatError(e);
+      } finally {
+        polling = false;
       }
     }, 3000);
   }
@@ -1286,6 +1383,7 @@
     accountToken = "";
     identity = null;
     publishProfile = null;
+    personalSnapshot = null;
     publishGrant = "";
     $("monthlyPanel").hidden = true;
     $("monthlyMode").hidden = true;
@@ -1479,6 +1577,7 @@
     markMode(!identity.parent && identity.staff ? "teacher" : "parent");
     $("chatLogin").hidden = !!chatToken;
     $("chatApp").hidden = !chatToken;
+    $("chatPanel").classList.toggle("chat-ready", !!chatToken);
     $("workspaceOpen").hidden = !identity.workspace;
     $("onlineEntryStatus").textContent = "";
     if (result.grant_token)
