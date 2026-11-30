@@ -520,6 +520,7 @@ async function doLoginUmum(){
 }
 
 window.addEventListener('DOMContentLoaded',async()=>{
+  if(window.UBNB_MODULE_PORTAL)return;
   // Login Umum tetap seperti sebelumnya.
   const umumRaw=sessionStorage.getItem('ubnb_umum_jamaah');
   if(umumRaw){

@@ -1,0 +1,1414 @@
+(function () {
+  const SURL = "https://skltbmcrqutevmtcxqxj.supabase.co";
+  const SKEY =
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNrbHRibWNycXV0ZXZtdGN4cXhqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU2NzM5ODIsImV4cCI6MjA5MTI0OTk4Mn0._nogUZg5UylVyP45QTGYw69u76pNxGryj9hZORIfE_A";
+  const $ = (id) => document.getElementById(id);
+  let token = "",
+    data = null,
+    seq = 0;
+  const today = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Jakarta",
+  }).format(new Date());
+  $("month").value = today.slice(0, 7);
+  $("month").max = today.slice(0, 7);
+  async function rpc(n, a) {
+    return UBNBModuleAccess.rpc(n, a, {
+      selected: accountToken,
+      entry: entryToken,
+      pin: chatToken,
+    });
+  }
+
+  $("parentMode").onclick = () => {
+    $("chatPanel").hidden = true;
+    $("parent").hidden = false;
+    $("teacher").hidden = true;
+  };
+  $("teacherMode").onclick = () => {
+    $("chatPanel").hidden = true;
+    $("parent").hidden = true;
+    $("teacher").hidden = false;
+  };
+  async function load() {
+    const n = ++seq;
+    $("status").textContent = "Memuat KBM…";
+    $("calendar").replaceChildren();
+    $("detail").hidden = true;
+    try {
+      const d = await rpc("ppg_online_family_extra", {
+        p_token: token,
+        p_month: $("month").value,
+      });
+      if (n !== seq) return;
+      data = d;
+      clearPdf();
+      $("pdf").disabled = $("savePdf").disabled = !d.snapshot;
+      $("period").textContent = d.snapshot
+        ? "Periode " + d.snapshot.start + " s.d. " + d.snapshot.end
+        : "Raport belum diterbitkan";
+      $("family").textContent = "Keluarga " + (d.family.name || "");
+      const prev = $("child").value;
+      $("child").replaceChildren();
+      for (const c of d.family.children || []) {
+        const o = new Option(c.nama + " · " + c.cls, c.did);
+        $("child").add(o);
+      }
+      if ([...$("child").options].some((o) => o.value === prev))
+        $("child").value = prev;
+      render();
+    } catch (e) {
+      if (n === seq) $("status").textContent = e.message;
+    }
+  }
+  function norm(s) {
+    return (
+      {
+        "Kelas A": "Cabe Rawit Tahap A",
+        "Kelas B": "Cabe Rawit Tahap B",
+        "Kelas C": "Cabe Rawit Tahap C",
+        Remaja: "Remaja & Dewasa",
+        Dewasa: "Remaja & Dewasa",
+      }[s] || s
+    );
+  }
+  function relevant() {
+    const c = data?.family.children.find((c) => c.did === $("child").value);
+    if (!c) return [];
+    return (data.sessions || []).filter(
+      (s) =>
+        (s.students || []).some((x) => x.did === c.did) ||
+        norm(s.className) === norm(c.cls) ||
+        (s.classLearning || []).some((x) => norm(x.className) === norm(c.cls)),
+    );
+  }
+  function render() {
+    if (!data) return;
+    const ss = relevant(),
+      days = new Set(ss.map((s) => s.date)),
+      el = $("calendar");
+    el.replaceChildren();
+    $("detail").hidden = true;
+    $("status").textContent = days.size + " hari KBM tersedia";
+    const m = $("month").value;
+    const first = new Date(m + "-01T12:00:00Z"),
+      count = new Date(
+        Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0),
+      ).getUTCDate();
+    for (const w of ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"]) {
+      const x = document.createElement("small");
+      x.textContent = w;
+      el.append(x);
+    }
+    for (let i = 0; i < (first.getUTCDay() + 6) % 7; i++)
+      el.append(document.createElement("span"));
+    for (let i = 1; i <= count; i++) {
+      const date = m + "-" + String(i).padStart(2, "0"),
+        b = document.createElement("button");
+      b.textContent = i;
+      b.disabled = !days.has(date);
+      b.dataset.date = date;
+      b.onclick = () => show(date, true);
+      el.append(b);
+    }
+    if (days.size) show([...days].sort().pop(), false);
+  }
+  function formatValue(v) {
+    if (Array.isArray(v)) return v.map(formatValue).filter(Boolean).join("\n");
+    if (v && typeof v === "object")
+      return Object.entries(v)
+        .filter(
+          ([k]) => !["id", "did", "teacherDid", "at", "source"].includes(k),
+        )
+        .map(([k, x]) => k + ": " + formatValue(x))
+        .join("\n");
+    return String(v ?? "");
+  }
+  function add(el, label, value) {
+    const b = document.createElement("b");
+    b.textContent = label;
+    const p = document.createElement("pre");
+    p.textContent =
+      value == null || value === ""
+        ? "Belum tercatat"
+        : typeof value === "string"
+          ? value
+          : formatValue(value);
+    el.append(b, p);
+  }
+  function show(date, scroll) {
+    const id = $("child").value;
+    $("date").textContent = new Date(date + "T12:00:00Z").toLocaleDateString(
+      "id-ID",
+      { dateStyle: "full", timeZone: "UTC" },
+    );
+    const el = $("sessions");
+    el.replaceChildren();
+    for (const s of relevant().filter((s) => s.date === date)) {
+      const box = document.createElement("section"),
+        st = (s.students || []).find((x) => x.did === id);
+      add(box, "Kelas", s.className);
+      add(box, "Kehadiran", st?.status || "Belum diabsen");
+      add(
+        box,
+        "Guru",
+        [
+          ...new Set(
+            [
+              data.sessionTeachers?.[s.id]?.teacherName,
+              ...(data.sessionTeachers?.[s.id]?.teachers || []),
+            ].filter(Boolean),
+          ),
+        ].join(", ") || "Belum tercatat",
+      );
+      add(
+        box,
+        "Materi umum",
+        s.generalMaterials?.length ? s.generalMaterials : s.classLearning,
+      );
+      add(box, "Materi khusus", s.studentMaterials?.[id]);
+      add(box, "Catatan", s.studentNotes?.[id]);
+      el.append(box);
+    }
+    $("detail").hidden = false;
+    for (const b of $("calendar").querySelectorAll("button"))
+      b.classList.toggle("selected", b.dataset.date === date);
+    if (scroll) $("detail").scrollIntoView({ behavior: "smooth" });
+  }
+  let chatToken = "",
+    activeThread = null,
+    chatTimer = null,
+    chatGeneration = 0;
+  const chatError = (e) => {
+    $("chatStatus").textContent = e.message;
+  };
+  async function chatCall(action, args = {}) {
+    return privateRpc("ppg_online_chat", { p_action: action, ...args });
+  }
+
+  function openChat() {
+    if (!chatToken) {
+      $("chatStatus").textContent =
+        "Konsultasi/komunikasi wajib memakai PIN Kunci Login.";
+    }
+    $("parent").hidden = true;
+    $("teacher").hidden = true;
+    $("chatPanel").hidden = false;
+    if (chatToken) {
+      loadChatChildren()
+        .then(() => refreshChat())
+        .catch(chatError);
+    }
+  }
+  $("chatMode").onclick = openChat;
+  $("contactTeacher").onclick = openChat;
+  $("chatLoginForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const g = identityGeneration;
+    try {
+      const result = await UBNBModuleAccess.gate("ppg", { requirePin: true });
+      if (!result || g !== identityGeneration) return;
+      await applyOnlineEntry(result);
+      openChat();
+    } catch (e) {
+      chatError(e);
+    }
+  };
+
+  async function refreshChat() {
+    const g = chatGeneration,
+      d = await chatCall("list");
+    if (g !== chatGeneration) return;
+    const el = $("chatList");
+    el.replaceChildren();
+    let unread = 0;
+    for (const t of d.threads || []) {
+      unread += Number(t.unread || 0);
+      const b = document.createElement("button");
+      b.style.cssText = "display:block;width:100%;text-align:left;margin:6px 0";
+      b.textContent =
+        t.topic +
+        " · " +
+        t.child_name +
+        " · " +
+        t.participants.join(", ") +
+        (t.unread ? " (" + t.unread + " baru)" : "");
+      b.onclick = () => readThread(t).catch(chatError);
+      el.append(b);
+    }
+    $("chatBadge").textContent = unread ? "(" + unread + ")" : "";
+    if (!d.threads?.length) el.textContent = "Belum ada percakapan.";
+  }
+  async function readThread(t) {
+    const g = chatGeneration;
+    if (activeThread !== t.id) {
+      $("chatMessages").replaceChildren();
+      $("followupTasks").replaceChildren();
+      $("followupAssignee").replaceChildren();
+      $("followupForm").reset();
+      $("chatBody").value = "";
+      $("chatPhoto").value = "";
+    }
+    activeThread = t.id;
+    $("chatTitle").textContent = t.topic;
+    $("chatRoom").hidden = false;
+    const d = await chatCall("read", { p_thread: t.id });
+    if (g !== chatGeneration || activeThread !== t.id) return;
+    const el = $("chatMessages");
+    el.replaceChildren();
+    for (const m of d.messages || []) {
+      const div = document.createElement("section");
+      div.style.background = m.mine ? "#e0eee5" : "#fff";
+      add(div, m.sender, m.body);
+      div.dataset.message = String(m.id);
+      el.append(div);
+    }
+    await loadThreadPhotos(t.id, g);
+    if (g !== chatGeneration || activeThread !== t.id) return;
+    await loadFollowups(t.id, g);
+    if (g !== chatGeneration || activeThread !== t.id) return;
+    await refreshChat();
+  }
+  $("chatRefresh").onclick = () =>
+    (activeThread
+      ? readThread({ id: activeThread, topic: $("chatTitle").textContent })
+      : refreshChat()
+    ).catch(chatError);
+  $("chatContacts").onclick = async () => {
+    const g = chatGeneration;
+    try {
+      const child = $("chatChild").value.trim(),
+        d = await chatCall("contacts", { p_child: child });
+      if (g !== chatGeneration || child !== $("chatChild").value.trim()) return;
+      const el = $("chatPeople");
+      el.replaceChildren();
+      el.dataset.child = child;
+      for (const c of d.contacts || []) {
+        const l = document.createElement("label"),
+          i = document.createElement("input");
+        i.type = "checkbox";
+        i.value = c.did;
+        i.style.width = "auto";
+        l.append(
+          i,
+          document.createTextNode(" " + c.nama + " · " + c.roles.join(", ")),
+        );
+        l.style.display = "block";
+        el.append(l);
+      }
+      if (!d.contacts?.length)
+        el.textContent = "Tidak ada peserta yang tersedia.";
+    } catch (e) {
+      chatError(e);
+    }
+  };
+  $("chatCreate").onclick = async () => {
+    const g = chatGeneration;
+    try {
+      const child = $("chatChild").value.trim();
+      if ($("chatPeople").dataset.child !== child)
+        throw Error("Pilih peserta kembali");
+      const d = await chatCall("create", {
+        p_child: child,
+        p_recipients: [
+          ...$("chatPeople").querySelectorAll("input:checked"),
+        ].map((x) => x.value),
+        p_topic: $("chatTopic").value,
+      });
+      if (g !== chatGeneration) return;
+      await readThread({ id: d.id, topic: $("chatTopic").value });
+      $("chatTopic").value = "";
+    } catch (e) {
+      chatError(e);
+    }
+  };
+  $("chatSend").onsubmit = async (e) => {
+    e.preventDefault();
+    const b = e.currentTarget.querySelector("button");
+    if (b.disabled) return;
+    b.disabled = true;
+    try {
+      const id = activeThread,
+        g = chatGeneration;
+      if (!id) return;
+      await chatCall("send", { p_thread: id, p_body: $("chatBody").value });
+      if (g !== chatGeneration || activeThread !== id) return;
+      $("chatBody").value = "";
+      if (activeThread === id)
+        await readThread({ id, topic: $("chatTitle").textContent });
+    } catch (e) {
+      chatError(e);
+    } finally {
+      b.disabled = false;
+    }
+  };
+  $("chatExit").onclick = () => {
+    ++chatGeneration;
+    chatToken = "";
+    activeThread = null;
+    clearInterval(chatTimer);
+    $("chatApp").hidden = true;
+    $("chatLogin").hidden = false;
+    $("chatRoom").hidden = true;
+    for (const id of ["chatList", "chatPeople", "chatMessages"])
+      $(id).replaceChildren();
+    for (const id of [
+      "chatChild",
+      "chatTopic",
+      "chatBody",
+      "chatSecret",
+      "chatTitle",
+      "chatBadge",
+      "chatStatus",
+    ]) {
+      const e = $(id);
+      if ("value" in e) e.value = "";
+      else e.textContent = "";
+    }
+  };
+  async function privateRpc(
+    name,
+    args,
+    session = accountToken,
+    pin = chatToken,
+  ) {
+    return UBNBModuleAccess.rpc(name, args, {
+      selected: session,
+      entry: entryToken,
+      pin,
+    });
+  }
+  async function loadChatChildren() {
+    const g = chatGeneration,
+      d = await privateRpc("ppg_online_children", {});
+    if (g !== chatGeneration) return;
+    const e = $("chatChild"),
+      prev = $("child").value || e.value;
+    e.replaceChildren(new Option("Pilih generus", ""));
+    for (const c of d.children || [])
+      e.add(
+        new Option(c.nama + " · " + c.group + " · " + (c.class || ""), c.did),
+      );
+    if ([...e.options].some((o) => o.value === prev)) e.value = prev;
+    $("chatPeople").replaceChildren();
+    $("chatPeople").dataset.child = "";
+  }
+  $("chatChild").onchange = () => {
+    $("chatPeople").replaceChildren();
+    $("chatPeople").dataset.child = "";
+  };
+  async function loadThreadPhotos(id, g) {
+    const d = await privateRpc("ppg_online_photos", {
+      p_action: "list",
+      p_thread: id,
+    });
+    if (g !== chatGeneration || id !== activeThread) return;
+    for (const p of d.photos || []) {
+      const host = [...$("chatMessages").children].find(
+        (e) => e.dataset.message === String(p.message_id),
+      );
+      if (!host) continue;
+      const b = document.createElement("button");
+      b.textContent = "Lihat foto";
+      b.onclick = async () => {
+        b.disabled = true;
+        try {
+          const x = await privateRpc("ppg_online_photos", {
+            p_action: "get",
+            p_thread: id,
+            p_photo: p.id,
+          });
+          if (g !== chatGeneration || id !== activeThread || !host.isConnected)
+            return;
+          const image = document.createElement("img");
+          image.alt = "Foto komunikasi privat";
+          image.style.cssText =
+            "display:block;max-width:100%;max-height:420px;border-radius:8px;margin-top:8px";
+          image.src = "data:image/jpeg;base64," + x.jpeg.replace(/\s/g, "");
+          host.append(image);
+          b.remove();
+        } catch (e) {
+          b.disabled = false;
+          chatError(e);
+        }
+      };
+      host.append(b);
+    }
+  }
+  async function compressPhoto(file) {
+    if (!file || !file.type.startsWith("image/") || file.size > 20000000)
+      throw Error("Pilih gambar maksimal 20 MB");
+    const im = await createImageBitmap(file);
+    try {
+      const c = document.createElement("canvas");
+      let scale = Math.min(1, 1200 / Math.max(im.width, im.height));
+      for (let i = 0; i < 8; i++) {
+        c.width = Math.max(1, Math.round(im.width * scale));
+        c.height = Math.max(1, Math.round(im.height * scale));
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(im, 0, 0, c.width, c.height);
+        const s = c
+          .toDataURL("image/jpeg", Math.max(0.45, 0.86 - i * 0.06))
+          .split(",")[1];
+        if (s && s.length <= 400000) return s;
+        scale *= 0.8;
+      }
+      throw Error("Foto terlalu besar setelah kompresi");
+    } finally {
+      im.close();
+    }
+  }
+  $("chatPhotoSend").onclick = async () => {
+    const id = activeThread,
+      g = chatGeneration,
+      b = $("chatPhotoSend");
+    if (!id) return;
+    b.disabled = true;
+    try {
+      const jpeg = await compressPhoto($("chatPhoto").files[0]);
+      if (g !== chatGeneration || id !== activeThread) return;
+      await privateRpc("ppg_online_photos", {
+        p_action: "send",
+        p_thread: id,
+        p_jpeg: jpeg,
+      });
+      if (g !== chatGeneration || id !== activeThread) return;
+      $("chatPhoto").value = "";
+      if (g === chatGeneration && id === activeThread)
+        await readThread({ id, topic: $("chatTitle").textContent });
+    } catch (e) {
+      chatError(e);
+    } finally {
+      b.disabled = false;
+    }
+  };
+  const oldExit = $("chatExit").onclick;
+  $("chatExit").onclick = () => {
+    oldExit();
+    $("chatChild").replaceChildren(new Option("Pilih generus", ""));
+    $("chatPhoto").value = "";
+  };
+  let staffRows = [],
+    staffSeq = 0;
+  const staffButton = $("teacherMode"),
+    oldStaffMode = staffButton.onclick;
+  staffButton.onclick = () => {
+    oldStaffMode();
+    loadStaff();
+  };
+  $("staffMonth").value = today.slice(0, 7);
+  $("staffMonth").max = today.slice(0, 7);
+  $("staffLoginButton").onclick = openChat;
+  $("staffMonth").onchange = loadStaff;
+  $("staffScope").onchange = renderStaff;
+  async function loadStaff() {
+    const n = ++staffSeq,
+      g = identityGeneration;
+    $("staffView").hidden = true;
+    $("staffLogin").hidden = !!accountToken;
+    $("staffStatus").textContent = "";
+    $("staffSessions").replaceChildren();
+    $("staffProfile").textContent = "Monitoring KBM";
+    staffRows = [];
+    if (!accountToken) return;
+    try {
+      $("staffStatus").textContent = "Memuat data…";
+      const d = await privateRpc("ppg_online_staff_monitor", {
+        p_month: $("staffMonth").value,
+      });
+      if (n !== staffSeq || g !== identityGeneration) return;
+      const p = d.profile;
+      $("staffProfile").textContent =
+        p.name +
+        " · " +
+        (p.master ? "Master" : p.teacher ? "Guru" : "Pengurus") +
+        " · " +
+        (p.master || p.teacher ? "Edit sesi sesuai kewenangan" : "Hanya baca");
+      const s = $("staffScope"),
+        prev = s.value;
+      s.replaceChildren(new Option("Semua kelompok yang diizinkan", ""));
+      for (const k of [
+        ...new Set([...(p.monitorScopes || []), ...(p.teacherScopes || [])]),
+      ].sort())
+        s.add(new Option(k, k));
+      if ([...s.options].some((o) => o.value === prev)) s.value = prev;
+      staffRows = d.sessions || [];
+      $("openClassButton").hidden = !(p.master || p.teacher);
+      $("openClassForm").replaceChildren();
+      $("workspaceOpen").hidden = !identity?.workspace;
+      $("staffView").hidden = false;
+      $("staffStatus").textContent = "";
+      renderStaff();
+    } catch (e) {
+      if (n === staffSeq && g === identityGeneration)
+        $("staffStatus").textContent = e.message;
+    }
+  }
+  function renderStaff() {
+    const k = $("staffScope").value,
+      rows = staffRows.filter((s) => !k || s.scope === k),
+      el = $("staffSessions");
+    el.replaceChildren();
+    $("staffSummary").textContent =
+      rows.length +
+      " sesi KBM · " +
+      rows.reduce((a, s) => a + Number(s.present || 0), 0) +
+      " kehadiran siswa";
+    for (const s of rows) {
+      const box = document.createElement("section"),
+        title = document.createElement("b");
+      title.textContent = s.className + " · " + s.scope;
+      box.append(title);
+      for (const [label, value] of [
+        ["Tanggal", s.date],
+        ["Guru", s.teacherName],
+        ["Status kelas", s.status],
+        ["Kehadiran siswa", s.present + " / " + s.students],
+        ["Guru hadir", s.teachers],
+      ])
+        add(box, label, value);
+      const btn = document.createElement("button");
+      btn.textContent = "Lihat detail kelas";
+      btn.onclick = () => openStaffDetail(s);
+      box.append(btn);
+      el.append(box);
+    }
+    if (!rows.length) el.textContent = "Belum ada sesi KBM pada periode ini.";
+  }
+
+  let detailSeq = 0;
+  function closeStaffDetail() {
+    ++detailSeq;
+    $("staffDetail").hidden = true;
+    $("staffDetailBody").replaceChildren();
+  }
+  $("staffDetailClose").onclick = closeStaffDetail;
+  async function openStaffDetail(s) {
+    const n = ++detailSeq,
+      g = identityGeneration;
+    $("staffDetail").hidden = false;
+    $("staffDetailTitle").textContent = s.className + " · " + s.date;
+    const el = $("staffDetailBody");
+    el.textContent = "Memuat…";
+    try {
+      const d = await privateRpc("ppg_online_staff_detail", {
+        p_scope: s.scope,
+        p_session: s.id,
+        p_month: $("staffMonth").value,
+      });
+      if (n !== detailSeq || g !== identityGeneration) return;
+      el.replaceChildren();
+      const v = d.session;
+      add(el, "Guru pembuka", v.teacherName);
+      add(el, "Materi umum", v.generalMaterials);
+      add(el, "Materi per kelas", v.classLearning);
+      for (const [label, rows] of [
+        ["Absensi siswa", v.students],
+        ["Absensi guru", v.teacherAttendance],
+      ]) {
+        const title = document.createElement("h4");
+        title.textContent = label;
+        el.append(title);
+        const table = document.createElement("table");
+        table.style.cssText = "width:100%;border-collapse:collapse";
+        for (const x of rows || []) {
+          const tr = table.insertRow();
+          for (const y of [x.nama, x.status || "Belum diabsen"]) {
+            const td = tr.insertCell();
+            td.textContent = y || "-";
+            td.style.cssText = "padding:8px;border-bottom:1px solid #ddd";
+          }
+        }
+        el.append(table);
+      }
+      const p = document.createElement("p");
+      p.textContent = d.eligibleEditor
+        ? "Guru pemilik kelas / master teridentifikasi."
+        : "Hak akses monitoring saja.";
+      el.append(p);
+      if (d.eligibleEditor && ["active", "finished"].includes(v.status)) {
+        const b = document.createElement("button");
+        b.textContent = "Koreksi tanggal / absensi";
+        b.onclick = () => editStaff(s, n, g, b);
+        el.append(b);
+        const tb = document.createElement("button");
+        tb.textContent = "Absensi dewan guru";
+        tb.onclick = () => editTeacherAttendance(s, n, g, tb);
+        el.append(tb);
+        if (v.status === "active") {
+          const m = document.createElement("button");
+          m.textContent = "Materi, catatan dan selesaikan kelas";
+          m.onclick = () => learningStaff(s, n, g, m);
+          el.append(m);
+        }
+      }
+      $("staffDetail").scrollIntoView({ behavior: "smooth" });
+    } catch (e) {
+      if (n === detailSeq && g === identityGeneration)
+        el.textContent = e.message;
+    }
+  }
+  const originalLoadStaff = loadStaff;
+  $("staffMonth").onchange = () => {
+    closeStaffDetail();
+    originalLoadStaff();
+  };
+  $("staffScope").onchange = () => {
+    closeStaffDetail();
+    renderStaff();
+  };
+  async function editStaff(s, n, g, b) {
+    b.disabled = true;
+    const month = $("staffMonth").value;
+    try {
+      const d = await privateRpc("ppg_online_edit_roster", {
+        p_scope: s.scope,
+        p_session: s.id,
+        p_month: month,
+      });
+      if (n !== detailSeq || g !== identityGeneration) return;
+      const form = document.createElement("form"),
+        date = document.createElement("input");
+      date.type = "date";
+      date.value = d.date;
+      date.max = today;
+      date.required = true;
+      const title = document.createElement("h4");
+      title.textContent = "Koreksi kelas";
+      form.append(title, document.createTextNode("Tanggal KBM"), date);
+      const rows = [];
+      for (const x of d.students || []) {
+        const l = document.createElement("label"),
+          sel = document.createElement("select");
+        l.textContent = x.nama;
+        for (const status of [
+          ...new Set([
+            x.status || "Belum Hadir",
+            "Hadir",
+            "Izin",
+            "Sakit",
+            "Belum Hadir",
+          ]),
+        ])
+          sel.add(new Option(status || "Belum tercatat", status));
+        sel.value = x.status || "Belum Hadir";
+        l.append(sel);
+        form.append(l);
+        rows.push({ x, sel });
+      }
+      const reason = document.createElement("textarea");
+      reason.placeholder = "Alasan koreksi (wajib)";
+      reason.required = true;
+      reason.minLength = 3;
+      reason.maxLength = 500;
+      reason.style.cssText = "width:100%;padding:12px;margin:8px 0";
+      const save = document.createElement("button");
+      save.textContent = "Simpan koreksi";
+      const info = document.createElement("p");
+      info.setAttribute("role", "status");
+      form.append(reason, save, info);
+      b.after(form);
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        if (n !== detailSeq || g !== identityGeneration) return;
+        const changes = rows
+          .filter((r) => r.sel.value !== (r.x.status || ""))
+          .map((r) => ({ did: r.x.did, status: r.sel.value }));
+        if (!changes.length && date.value === d.date) {
+          info.textContent = "Belum ada perubahan";
+          return;
+        }
+        if (
+          !confirm(
+            "Simpan koreksi data KBM? Perubahan akan dicatat pada audit log.",
+          )
+        )
+          return;
+        save.disabled = true;
+        try {
+          const result = await privateRpc("ppg_online_staff_edit", {
+            p_scope: s.scope,
+            p_session: s.id,
+            p_month: month,
+            p_revision: d.revision,
+            p_reason: reason.value,
+            p_date: date.value,
+            p_changes: changes,
+          });
+          if (n !== detailSeq || g !== identityGeneration) return;
+          closeStaffDetail();
+          $("staffMonth").value = result.date.slice(0, 7);
+          await loadStaff();
+          $("staffStatus").textContent = "Koreksi berhasil disimpan.";
+        } catch (e) {
+          info.textContent = e.message;
+          save.disabled = false;
+        }
+      };
+    } catch (e) {
+      if (n === detailSeq && g === identityGeneration) {
+        b.disabled = false;
+        $("staffStatus").textContent = e.message;
+      }
+    }
+  }
+  $("openClassButton").onclick = async () => {
+    const el = $("openClassForm"),
+      g = identityGeneration;
+    el.textContent = "Memuat penugasan…";
+    try {
+      const d = await privateRpc("ppg_online_open_class", {});
+      if (g !== identityGeneration) return;
+      el.replaceChildren();
+      const form = document.createElement("form"),
+        s = document.createElement("select"),
+        date = document.createElement("input"),
+        btn = document.createElement("button"),
+        msg = document.createElement("p");
+      s.required = true;
+      s.add(new Option("Pilih kelompok dan kelas", ""));
+      for (const o of d.options || [])
+        s.add(new Option(o.scope + " · " + o.cls, JSON.stringify(o)));
+      date.type = "date";
+      date.value = today;
+      date.max = today;
+      date.required = true;
+      btn.textContent = "Buka kelas";
+      form.append(s, date, btn, msg);
+      el.append(form);
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        if (g !== identityGeneration) return;
+        btn.disabled = true;
+        try {
+          const o = JSON.parse(s.value);
+          if (!confirm("Buka kelas " + o.cls + " tanggal " + date.value + "?"))
+            return;
+          const r = await privateRpc("ppg_online_open_class", {
+            p_scope: o.scope,
+            p_class: o.cls,
+            p_date: date.value,
+          });
+          if (g !== identityGeneration) return;
+          $("staffMonth").value = r.date.slice(0, 7);
+          await loadStaff();
+          const row = staffRows.find((x) => x.id === r.id);
+          if (row) await openStaffDetail(row);
+          $("staffStatus").textContent = "Kelas berhasil dibuka.";
+        } catch (e) {
+          msg.textContent = e.message;
+        } finally {
+          btn.disabled = false;
+        }
+      };
+    } catch (e) {
+      el.textContent = e.message;
+    }
+  };
+  async function learningStaff(s, n, g, b) {
+    b.disabled = true;
+    try {
+      const month = $("staffMonth").value,
+        d = await privateRpc("ppg_online_learning", {
+          p_scope: s.scope,
+          p_session: s.id,
+          p_month: month,
+        });
+      if (n !== detailSeq || g !== identityGeneration) return;
+      const form = document.createElement("form"),
+        gen = document.createElement("textarea"),
+        rows = [],
+        msg = document.createElement("p");
+      gen.placeholder = "Tambahan materi umum";
+      gen.maxLength = 4000;
+      const prev = document.createElement("p");
+      prev.textContent = "Materi sebelumnya: " + formatValue(d.general);
+      form.append(prev, gen);
+      for (const x of d.students || []) {
+        const details = document.createElement("details"),
+          sum = document.createElement("summary"),
+          note = document.createElement("textarea"),
+          mat = document.createElement("textarea"),
+          old = document.createElement("p");
+        sum.textContent = x.nama + " · " + (x.status || "");
+        note.placeholder = "Catatan khusus siswa";
+        note.maxLength = 4000;
+        note.value = x.note || "";
+        mat.placeholder = "Tambahan materi khusus";
+        mat.maxLength = 4000;
+        old.textContent = "Materi sebelumnya: " + formatValue(x.materials);
+        details.append(sum, old, mat, note);
+        form.append(details);
+        rows.push({ x, note, mat });
+      }
+      const save = document.createElement("button"),
+        finish = document.createElement("button");
+      save.textContent = "Simpan materi";
+      save.type = "submit";
+      finish.type = "button";
+      finish.textContent = "Selesaikan kelas";
+      form.append(save, finish, msg);
+      b.after(form);
+      async function submit(done) {
+        if (n !== detailSeq || g !== identityGeneration) return;
+        if (
+          done &&
+          !confirm(
+            "Selesaikan kelas? Periksa absensi dan materi terlebih dahulu.",
+          )
+        )
+          return;
+        save.disabled = finish.disabled = true;
+        try {
+          const changes = rows
+            .filter(
+              (r) => r.note.value !== (r.x.note || "") || r.mat.value.trim(),
+            )
+            .map((r) => ({
+              did: r.x.did,
+              ...(r.note.value !== (r.x.note || "")
+                ? { note: r.note.value }
+                : {}),
+              ...(r.mat.value.trim() ? { material: r.mat.value } : {}),
+            }));
+          await privateRpc("ppg_online_learning", {
+            p_scope: s.scope,
+            p_session: s.id,
+            p_month: month,
+            p_revision: d.revision,
+            p_general: gen.value,
+            p_individual: changes,
+            p_finish: done,
+          });
+          if (n !== detailSeq || g !== identityGeneration) return;
+          closeStaffDetail();
+          await loadStaff();
+          $("staffStatus").textContent = done
+            ? "Kelas selesai."
+            : "Materi tersimpan.";
+        } catch (e) {
+          msg.textContent = e.message;
+          save.disabled = finish.disabled = false;
+        }
+      }
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        submit(false);
+      };
+      finish.onclick = () => submit(true);
+    } catch (e) {
+      b.disabled = false;
+      $("staffStatus").textContent = e.message;
+    }
+  }
+  async function loadFollowups(id, g) {
+    const d = await privateRpc("ppg_online_followup", {
+      p_action: "list",
+      p_thread: id,
+    });
+    if (g !== chatGeneration || id !== activeThread) return;
+    const el = $("followupTasks"),
+      sel = $("followupAssignee"),
+      prev = sel.value;
+    el.replaceChildren();
+    sel.replaceChildren(new Option("Pilih penanggung jawab", ""));
+    for (const p of d.participants || []) sel.add(new Option(p.nama, p.did));
+    if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+    for (const t of d.tasks || []) {
+      const box = document.createElement("section");
+      add(box, t.status === "done" ? "Selesai" : "Terbuka", t.task);
+      add(box, "Penanggung jawab", t.assignee);
+      add(box, "Target", t.due || "Belum ditetapkan");
+      if (t.status === "open" && t.canClose) {
+        const b = document.createElement("button");
+        b.textContent = "Tandai selesai";
+        b.onclick = async () => {
+          if (
+            id !== activeThread ||
+            g !== chatGeneration ||
+            !confirm("Tandai tindak lanjut selesai?")
+          )
+            return;
+          b.disabled = true;
+          try {
+            await privateRpc("ppg_online_followup", {
+              p_action: "close",
+              p_thread: id,
+              p_id: t.id,
+            });
+            if (id === activeThread && g === chatGeneration)
+              await readThread({ id, topic: $("chatTitle").textContent });
+          } catch (e) {
+            chatError(e);
+            b.disabled = false;
+          }
+        };
+        box.append(b);
+      }
+      el.append(box);
+    }
+    if (!d.tasks?.length) el.textContent = "Belum ada tindak lanjut.";
+  }
+  $("followupForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const id = activeThread,
+      g = chatGeneration,
+      b = e.currentTarget.querySelector("button");
+    if (!id) return;
+    b.disabled = true;
+    try {
+      await privateRpc("ppg_online_followup", {
+        p_action: "create",
+        p_thread: id,
+        p_task: $("followupTask").value,
+        p_assignee: $("followupAssignee").value,
+        p_due: $("followupDue").value || null,
+      });
+      if (id !== activeThread || g !== chatGeneration) return;
+      $("followupForm").reset();
+      await readThread({ id, topic: $("chatTitle").textContent });
+    } catch (e) {
+      chatError(e);
+    } finally {
+      b.disabled = false;
+    }
+  };
+  async function editTeacherAttendance(s, n, g, b) {
+    b.disabled = true;
+    const month = $("staffMonth").value;
+    try {
+      const d = await privateRpc("ppg_online_teacher_attendance", {
+        p_scope: s.scope,
+        p_session: s.id,
+        p_month: month,
+      });
+      if (n !== detailSeq || g !== identityGeneration) return;
+      const form = document.createElement("form"),
+        rows = [],
+        reason = document.createElement("textarea"),
+        save = document.createElement("button"),
+        info = document.createElement("p");
+      for (const x of d.roster || []) {
+        const l = document.createElement("label"),
+          sel = document.createElement("select"),
+          status =
+            (d.attendance || []).find((a) => a.did === x.did)?.status || "";
+        l.textContent = x.nama;
+        for (const v of [
+          ...new Set([status, "", "Hadir", "Izin", "Sakit", "Belum Hadir"]),
+        ])
+          sel.add(new Option(v || "Belum tercatat", v));
+        sel.value = status;
+        l.append(sel);
+        form.append(l);
+        rows.push({ did: x.did, status, sel });
+      }
+      reason.required = true;
+      reason.minLength = 3;
+      reason.maxLength = 500;
+      reason.placeholder = "Alasan perubahan absensi guru";
+      save.textContent = "Simpan absensi guru";
+      form.append(reason, save, info);
+      b.after(form);
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        if (n !== detailSeq || g !== identityGeneration) return;
+        const changes = rows
+          .filter((x) => x.sel.value && x.sel.value !== x.status)
+          .map((x) => ({ did: x.did, status: x.sel.value }));
+        if (!changes.length) {
+          info.textContent = "Belum ada perubahan";
+          return;
+        }
+        save.disabled = true;
+        try {
+          await privateRpc("ppg_online_teacher_attendance", {
+            p_scope: s.scope,
+            p_session: s.id,
+            p_month: month,
+            p_revision: d.revision,
+            p_changes: changes,
+            p_reason: reason.value,
+          });
+          if (n !== detailSeq || g !== identityGeneration) return;
+          closeStaffDetail();
+          await loadStaff();
+          $("staffStatus").textContent = "Absensi guru tersimpan.";
+        } catch (e) {
+          info.textContent = e.message;
+          save.disabled = false;
+        }
+      };
+    } catch (e) {
+      b.disabled = false;
+      $("staffStatus").textContent = e.message;
+    }
+  }
+  const oldFollowupExit = $("chatExit").onclick;
+  $("chatExit").onclick = () => {
+    oldFollowupExit();
+    $("followupTasks").replaceChildren();
+    $("followupForm").reset();
+    $("followupAssignee").replaceChildren();
+    $("followupPanel").open = false;
+  };
+  $("month").onchange = load;
+  $("child").onchange = render;
+  let pdfUrl = "";
+  function clearPdf() {
+    if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+    pdfUrl = "";
+    $("pdfViewer").removeAttribute("src");
+    $("pdfViewer").hidden = true;
+    $("pdfStatus").textContent = "";
+  }
+  function makePdf(download) {
+    try {
+      if (!data?.snapshot) return;
+      const doc = UBNBRaportPDF.render(data.snapshot);
+      if (download) {
+        doc.save("Raport-PPG.pdf");
+        return;
+      }
+      clearPdf();
+      pdfUrl = URL.createObjectURL(doc.output("blob"));
+      $("pdfViewer").src = pdfUrl;
+      $("pdfViewer").hidden = false;
+    } catch (e) {
+      $("pdfStatus").textContent = e.message;
+    }
+  }
+  $("pdf").onclick = () => makePdf(false);
+  $("savePdf").onclick = () => makePdf(true);
+  window.addEventListener("pagehide", clearPdf);
+
+  // V1.2: chosen-name operational session; a separate PIN session protects all private content.
+  let accountToken = "",
+    identity = null,
+    identityGeneration = 0,
+    searchGeneration = 0,
+    searchTimer,
+    expiryTimer,
+    lastPrivateActivity = Date.now();
+  const pendingThread = new URLSearchParams(location.search).get("thread");
+  let pendingThreadOpened = false;
+  function startChatTimer() {
+    clearInterval(chatTimer);
+    lastPrivateActivity = Date.now();
+    chatTimer = setInterval(async () => {
+      if (!chatToken) return;
+      if (Date.now() - lastPrivateActivity > 10 * 60 * 1000) {
+        $("chatExit").click();
+        $("chatStatus").textContent =
+          "Komunikasi dikunci setelah 10 menit tidak digunakan.";
+        return;
+      }
+      if (document.hidden) return;
+      try {
+        if (activeThread && !$("chatPanel").hidden)
+          await readThread({
+            id: activeThread,
+            topic: $("chatTitle").textContent,
+          });
+        else await refreshChat();
+      } catch (e) {
+        chatError(e);
+      }
+    }, 15000);
+  }
+  for (const event of ["pointerdown", "keydown"])
+    document.addEventListener(
+      event,
+      () => {
+        lastPrivateActivity = Date.now();
+      },
+      { passive: true },
+    );
+  async function openPendingThread() {
+    if (!pendingThread || pendingThreadOpened || !chatToken) return;
+    const d = await chatCall("list"),
+      t = d.threads.find((t) => t.id === pendingThread);
+    pendingThreadOpened = true;
+    if (t) await readThread(t);
+  }
+  const lockPrivate = $("chatExit").onclick;
+  $("chatExit").onclick = () => {
+    if (chatToken) privateRpc("ppg_online_pin_logout", {}).catch(() => {});
+    lockPrivate();
+    $("chatSecret").value = "";
+    $("chatConfirm").value = "";
+    $("chatMessages").replaceChildren();
+    $("chatPhoto").value = "";
+    $("followupTasks").replaceChildren();
+  };
+  async function logoutAccount() {
+    const old = accountToken,
+      familyToken = token;
+    ++identityGeneration;
+    ++seq;
+    ++staffSeq;
+    ++detailSeq;
+    ++searchGeneration;
+    // Remove this device's PPG notification binding before revoking the operational session.
+    const removePush = unbindPush().catch(() => {});
+    $("chatExit").click();
+    accountToken = "";
+    identity = null;
+    token = "";
+    data = null;
+    staffRows = [];
+    clearTimeout(expiryTimer);
+    clearPdf();
+    closeStaffDetail();
+    for (const id of [
+      "identityAccount",
+      "modeNav",
+      "parent",
+      "teacher",
+      "chatPanel",
+      "staffView",
+      "app",
+    ])
+      $(id).hidden = true;
+    $("identityPanel").hidden = false;
+    $("staffLogin").hidden = false;
+    for (const id of [
+      "identityLabel",
+      "chatIdentity",
+      "family",
+      "period",
+      "calendar",
+      "sessions",
+      "staffSessions",
+      "staffSummary",
+      "staffProfile",
+      "staffStatus",
+      "openClassForm",
+    ])
+      $(id).replaceChildren();
+    $("child").replaceChildren();
+    $("identitySearch").value = "";
+    $("identityName").replaceChildren(
+      new Option("Cari lalu pilih nama Anda", ""),
+    );
+    $("identityStatus").textContent = "";
+    $("pushStatus").textContent = "";
+    $("pushEnable").hidden = false;
+    $("pushDisable").hidden = true;
+    await removePush;
+    if (familyToken)
+      rpc("kbm_family_logout", { p_token: familyToken }).catch(() => {});
+    if (old)
+      fetch(SURL + "/rest/v1/rpc/ppg_review_logout", {
+        method: "POST",
+        headers: {
+          apikey: SKEY,
+          Authorization: "Bearer " + SKEY,
+          "Content-Type": "application/json",
+          "x-ubnb-ppg-session": old,
+        },
+        body: "{}",
+        keepalive: true,
+      }).catch(() => {});
+  }
+  $("identityExit").onclick = logoutAccount;
+  const VAPID_PUBLIC_KEY =
+    "BFsnhsU9_8_bhgexhV4h8bzVkskJPYDyzQmHkjN4EpNpsGhzCLqPWgFn_NduzOPQMMlks4ud04zKvUbf-DzYCIY";
+  function pushKey() {
+    return Uint8Array.from(
+      atob(
+        VAPID_PUBLIC_KEY.replace(/-/g, "+").replace(/_/g, "/") +
+          "=".repeat((4 - (VAPID_PUBLIC_KEY.length % 4)) % 4),
+      ),
+      (c) => c.charCodeAt(0),
+    );
+  }
+  async function pushRegistration() {
+    return navigator.serviceWorker.register("/ppg-online-sw.js", {
+      scope: "/ppg-online-push/",
+    });
+  }
+  async function unbindPush() {
+    const session = accountToken;
+    if (!session || !("serviceWorker" in navigator)) return;
+    const reg =
+        await navigator.serviceWorker.getRegistration("/ppg-online-push/"),
+      sub = await reg?.pushManager.getSubscription();
+    if (sub)
+      await privateRpc(
+        "ppg_online_push",
+        {
+          p_action: "remove",
+          p_subscription: { ...sub.toJSON(), app: "ppg-online" },
+        },
+        session,
+        "",
+      );
+  }
+  $("pushEnable").onclick = async () => {
+    const b = $("pushEnable"),
+      g = chatGeneration,
+      account = accountToken;
+    b.disabled = true;
+    try {
+      if (!chatToken) throw Error("Buka komunikasi dengan PIN terlebih dahulu");
+      if (
+        !("serviceWorker" in navigator) ||
+        !("PushManager" in window) ||
+        !("Notification" in window)
+      )
+        throw Error(
+          "Push belum didukung. Pada iPhone, tambahkan halaman ini ke Layar Utama lalu buka dari ikonnya.",
+        );
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted")
+        throw Error(
+          "Izin notifikasi belum diberikan. Aktifkan melalui pengaturan browser HP.",
+        );
+      const reg = await pushRegistration();
+      if (!reg.active)
+        await new Promise((resolve, reject) => {
+          const w = reg.installing || reg.waiting;
+          if (!w) return reject(Error("Service worker belum siap"));
+          const timer = setTimeout(
+            () => reject(Error("Service worker belum aktif. Coba lagi.")),
+            15000,
+          );
+          w.addEventListener("statechange", () => {
+            if (w.state === "activated") {
+              clearTimeout(timer);
+              resolve();
+            }
+          });
+        });
+      if (g !== chatGeneration || account !== accountToken) return;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub)
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: pushKey(),
+        });
+      if (g !== chatGeneration || account !== accountToken) return;
+      await privateRpc("ppg_online_push", {
+        p_action: "save",
+        p_subscription: { ...sub.toJSON(), app: "ppg-online" },
+      });
+      if (g !== chatGeneration || account !== accountToken) return;
+      $("pushStatus").textContent =
+        "Notifikasi HP aktif. Isi pesan tetap dibuka melalui PIN.";
+      b.hidden = true;
+      $("pushDisable").hidden = false;
+    } catch (e) {
+      $("pushStatus").textContent = e.message;
+    } finally {
+      b.disabled = false;
+    }
+  };
+  $("pushDisable").onclick = async () => {
+    try {
+      await unbindPush();
+      $("pushStatus").textContent =
+        "Notifikasi PPG di perangkat ini dimatikan.";
+      $("pushEnable").hidden = false;
+      $("pushDisable").hidden = true;
+    } catch (e) {
+      $("pushStatus").textContent = e.message;
+    }
+  };
+
+  let entryToken = "";
+  UBNBModuleAccess.configure(SURL, SKEY);
+  async function applyOnlineEntry(result) {
+    const n = ++identityGeneration;
+    entryToken = result.entry_token;
+    identity = result.identity;
+    token = identity?.family_token || "";
+    chatToken = result.pin_token || "";
+    if (!identity?.ok)
+      throw Error(identity?.error || "Profil PPG tidak tersedia");
+    $("identityPanel").hidden = true;
+    $("identityAccount").hidden = false;
+    $("modeNav").hidden = false;
+    $("identityLabel").textContent = identity.name + " · " + identity.group;
+    $("chatIdentity").textContent = identity.name;
+    $("teacherMode").hidden = !identity.staff;
+    $("parentMode").hidden = !identity.parent;
+    $("login").hidden = !!token;
+    $("app").hidden = !token;
+    $("parent").hidden = !identity.parent;
+    $("teacher").hidden = identity.parent || !identity.staff;
+    $("chatPanel").hidden = identity.parent || identity.staff;
+    $("chatLogin").hidden = !!chatToken;
+    $("chatApp").hidden = !chatToken;
+    $("workspaceOpen").hidden = !identity.workspace;
+    $("onlineEntryStatus").textContent = "";
+    if (result.grant_token)
+      sessionStorage.setItem(
+        "dk_attendance_unlock_grant_" + UBNBModuleAccess.identity.did,
+        result.grant_token,
+      );
+    if (token) await load();
+    if (n !== identityGeneration) return;
+    if (!identity.parent && identity.staff) await loadStaff();
+    if (n !== identityGeneration) return;
+    if (chatToken) {
+      await loadChatChildren();
+      if (n !== identityGeneration) return;
+      await refreshChat();
+      startChatTimer();
+      await openPendingThread();
+    }
+    clearTimeout(expiryTimer);
+    expiryTimer = setTimeout(
+      () => {
+        logoutAccount();
+        UBNBModuleAccess.clear();
+        location.assign("/dashboard-kelompok.html");
+      },
+      Math.max(0, Date.parse(result.expires_at) - Date.now()),
+    );
+  }
+  async function startOnline() {
+    try {
+      const person = await UBNBModuleAccess.resume();
+      if (!person)
+        throw Error("Pilih nama di Dashboard Kelompok terlebih dahulu.");
+      accountToken = person.token;
+      const result = await UBNBModuleAccess.gate("ppg");
+      if (result) await applyOnlineEntry(result);
+      else
+        $("onlineEntryStatus").textContent =
+          "Pilih kembali PPG Online dari pilihan modul untuk melanjutkan.";
+    } catch (e) {
+      $("onlineEntryStatus").textContent = e.message;
+    }
+  }
+  $("workspaceOpen").onclick = () => {
+    if (!identity?.workspace) return;
+    $("workspaceFrame").src = "/ppg-online-workspace.html";
+    $("workspacePanel").hidden = false;
+  };
+  $("workspaceClose").onclick = () => {
+    $("workspacePanel").hidden = true;
+    $("workspaceFrame").removeAttribute("src");
+  };
+  window.addEventListener("message", (e) => {
+    if (
+      e.origin !== location.origin ||
+      e.source !== $("workspaceFrame").contentWindow
+    )
+      return;
+    if (e.data?.type === "ubnb-ppg-back") $("workspaceClose").click();
+    if (e.data?.type === "ubnb-ppg-modules")
+      location.assign("/dashboard-kelompok.html?modules=1");
+    if (e.data?.type === "ubnb-ppg-logout") $("identityExit").click();
+  });
+  const onlineLogout = logoutAccount;
+  $("identityExit").onclick = async () => {
+    await onlineLogout();
+    UBNBModuleAccess.clear();
+    location.assign("/dashboard-kelompok.html");
+  };
+  startOnline();
+})();

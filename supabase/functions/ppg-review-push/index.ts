@@ -51,9 +51,21 @@ Deno.serve(async (req: Request) => {
     });
     const results = await Promise.all(
       job.targets.map(
-        async (target: { endpoint: string; subscription: unknown }) => {
+        async (target: {
+          endpoint: string;
+          subscription: { app?: string };
+        }) => {
           try {
-            await webpush.sendNotification(target.subscription, payload, {
+            const targetPayload =
+              target.subscription?.app === "ppg-online"
+                ? JSON.stringify({
+                    title: "PPG Online UBNB",
+                    body: "Ada komunikasi privat baru. Buka dengan PIN Anda.",
+                    tag: "ppg-private",
+                    url: job.url.replace("/ppg-review.html", "/ppg-online/"),
+                  })
+                : payload;
+            await webpush.sendNotification(target.subscription, targetPayload, {
               TTL: 3600,
               timeout: 10000,
             });

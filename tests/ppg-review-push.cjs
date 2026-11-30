@@ -123,6 +123,13 @@ const emit = async (type, data) => {
   assert.equal((await r.json()).sent, 1);
   assert.equal(rpcCalls.at(-1).args.p_results[0].status, "sent");
   assert(!sent[0].payload.includes("UAT Teacher"));
+  claimed.targets[0].subscription = { endpoint: "fake", app: "ppg-online" };
+  await request(job);
+  assert.equal(
+    JSON.parse(sent.at(-1).payload).url,
+    "/ppg-online/?thread=synthetic",
+    "Online notifications return to the Online module",
+  );
   sendError = { statusCode: 410 };
   await request(job);
   assert.equal(rpcCalls.at(-1).args.p_results[0].status, "410");
