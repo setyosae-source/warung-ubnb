@@ -62,6 +62,11 @@
     selected = null;
     sessionStorage.removeItem(SELECTED);
     sessionStorage.removeItem(ENTRY);
+    for (const k of ["dashboard_kelompok_editor_session", "dk_attendance_token", "ubnb_umum_jamaah", "ubnb_login_lock_grant_v89"])
+      sessionStorage.removeItem(k);
+    for (const k of Object.keys(sessionStorage))
+      if (k.startsWith("dk_attendance_unlock_grant_")) sessionStorage.removeItem(k);
+    localStorage.removeItem("ubnb_dashboard_last_login_v70");
     if (pending) pending(null);
     pending = null;
     dialog?.remove();

@@ -19,12 +19,22 @@
     });
   }
 
+  $("ppgNavigation").append($("modeNav"));
+  function markMode(mode) {
+    document.body.classList.toggle("staff-mode", mode === "teacher");
+    for (const id of ["parent", "teacher", "chat"]) {
+      if (id === mode) $(id + "Mode").setAttribute("aria-current", "page");
+      else $(id + "Mode").removeAttribute("aria-current");
+    }
+  }
   $("parentMode").onclick = () => {
+    markMode("parent");
     $("chatPanel").hidden = true;
     $("parent").hidden = false;
     $("teacher").hidden = true;
   };
   $("teacherMode").onclick = () => {
+    markMode("teacher");
     $("chatPanel").hidden = true;
     $("parent").hidden = true;
     $("teacher").hidden = false;
@@ -60,6 +70,34 @@
       if (n === seq) $("status").textContent = e.message;
     }
   }
+  $("personalMonth").value = today.slice(0, 7);
+  $("personalMonth").max = today.slice(0, 7);
+  $("personalMonth").onchange = loadPersonal;
+  let personalSeq = 0;
+  async function loadPersonal() {
+    const n = ++personalSeq, g = identityGeneration;
+    $("personalReport").hidden = false;
+    $("reportHeading").textContent = "1. Raport bulanan ketertiban saya";
+    $("family").textContent = identity?.name || "";
+    for (const id of ["period", "pdf", "savePdf", "pdfStatus", "pdfViewer", "childCalendarSection", "detail"]) $(id).hidden = true;
+    $("personalStatus").textContent = "Memuat ketertiban…";
+    $("personalAttendance").replaceChildren();
+    try {
+      const d = await rpc("ppg_online_personal_report", { p_month: $("personalMonth").value });
+      if (n !== personalSeq || g !== identityGeneration) return;
+      const events = d.events || [], count = {H:0,I:0,S:0,T:0};
+      for (const e of events) count[e.status in count ? e.status : "T"]++;
+      $("personalStatus").textContent = events.length ? `Hadir ${count.H} · Izin ${count.I} · Sakit ${count.S} · Tanpa keterangan ${count.T} · Kehadiran ${(100*count.H/events.length).toLocaleString("id-ID",{maximumFractionDigits:1})}%` : "Belum ada kegiatan wajib pada bulan ini.";
+      if (!events.length) return;
+      const table = document.createElement("table"), head = table.createTHead().insertRow(), body = table.createTBody();
+      for (const title of ["Tanggal", "Kegiatan", "Kehadiran"]) { const th = document.createElement("th"); th.textContent = title; head.append(th); }
+      for (const e of events) {
+        const row = body.insertRow(); row.className = "attendance-" + (e.status in count ? e.status : "T");
+        for (const value of [e.date, e.name, ({H:"Hadir",I:"Izin",S:"Sakit",T:"Tanpa keterangan"})[e.status] || "Tanpa keterangan"]) row.insertCell().textContent = value;
+      }
+      $("personalAttendance").append(table);
+    } catch (e) { if (n === personalSeq && g === identityGeneration) $("personalStatus").textContent = e.message; }
+  }
   function norm(s) {
     return (
       {
@@ -83,6 +121,9 @@
   }
   function render() {
     if (!data) return;
+    const selected = data.family.children.find(c => c.did === $("child").value);
+    $("selectedChildName").textContent = selected ? selected.nama + " · " + selected.cls : "";
+    $("childCalendarSection").hidden = !selected;
     const ss = relevant(),
       days = new Set(ss.map((s) => s.date)),
       el = $("calendar");
@@ -186,6 +227,7 @@
   }
 
   function openChat() {
+    markMode("chat");
     if (!chatToken) {
       $("chatStatus").textContent =
         "Konsultasi/komunikasi wajib memakai PIN Kunci Login.";
@@ -224,14 +266,11 @@
     for (const t of d.threads || []) {
       unread += Number(t.unread || 0);
       const b = document.createElement("button");
-      b.style.cssText = "display:block;width:100%;text-align:left;margin:6px 0";
-      b.textContent =
-        t.topic +
-        " · " +
-        t.child_name +
-        " · " +
-        t.participants.join(", ") +
-        (t.unread ? " (" + t.unread + " baru)" : "");
+      const title = document.createElement("b"), people = document.createElement("small");
+      title.textContent = t.topic + (t.unread ? " (" + t.unread + " baru)" : "");
+      people.textContent = [t.child_name, ...(t.participants || [])].filter(Boolean).join(" · ");
+      b.append(title, people);
+      b.classList.toggle("active", activeThread === t.id);
       b.onclick = () => readThread(t).catch(chatError);
       el.append(b);
     }
@@ -242,6 +281,7 @@
     const g = chatGeneration;
     if (activeThread !== t.id) {
       $("chatMessages").replaceChildren();
+      delete $("chatMessages").dataset.signature;
       $("followupTasks").replaceChildren();
       $("followupAssignee").replaceChildren();
       $("followupForm").reset();
@@ -251,21 +291,37 @@
     activeThread = t.id;
     $("chatTitle").textContent = t.topic;
     $("chatRoom").hidden = false;
+    $("chatEmpty").hidden = true;
+    $("newChat").open = false;
     const d = await chatCall("read", { p_thread: t.id });
     if (g !== chatGeneration || activeThread !== t.id) return;
-    const el = $("chatMessages");
-    el.replaceChildren();
-    for (const m of d.messages || []) {
-      const div = document.createElement("section");
-      div.style.background = m.mine ? "#e0eee5" : "#fff";
-      add(div, m.sender, m.body);
-      div.dataset.message = String(m.id);
-      el.append(div);
+    const el = $("chatMessages"),
+      nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 90,
+      previousScroll = el.scrollTop,
+      signature = JSON.stringify(d.messages || []);
+    const changed = el.dataset.signature !== signature;
+    if (changed) {
+      el.replaceChildren();
+      for (const m of d.messages || []) {
+        const div = document.createElement("article"), sender = document.createElement("b"), body = document.createElement("p"), time = document.createElement("time");
+        div.className = "chat-message" + (m.mine ? " mine" : "");
+        sender.textContent = m.sender;
+        body.textContent = m.body;
+        if (m.created_at && !Number.isNaN(Date.parse(m.created_at))) {
+          time.dateTime = m.created_at;
+          time.textContent = new Date(m.created_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+        }
+        div.append(sender, body, time);
+        div.dataset.message = String(m.id);
+        el.append(div);
+      }
+      el.dataset.signature = signature;
     }
     await loadThreadPhotos(t.id, g);
     if (g !== chatGeneration || activeThread !== t.id) return;
     await loadFollowups(t.id, g);
     if (g !== chatGeneration || activeThread !== t.id) return;
+    if (changed) el.scrollTop = nearBottom ? el.scrollHeight : previousScroll;
     await refreshChat();
   }
   $("chatRefresh").onclick = () =>
@@ -349,6 +405,8 @@
     $("chatApp").hidden = true;
     $("chatLogin").hidden = false;
     $("chatRoom").hidden = true;
+    $("chatEmpty").hidden = false;
+    delete $("chatMessages").dataset.signature;
     for (const id of ["chatList", "chatPeople", "chatMessages"])
       $(id).replaceChildren();
     for (const id of [
@@ -406,7 +464,8 @@
       const host = [...$("chatMessages").children].find(
         (e) => e.dataset.message === String(p.message_id),
       );
-      if (!host) continue;
+      if (!host || host.dataset.photo === String(p.id)) continue;
+      host.dataset.photo = String(p.id);
       const b = document.createElement("button");
       b.textContent = "Lihat foto";
       b.onclick = async () => {
@@ -503,6 +562,15 @@
   $("staffMonth").onchange = loadStaff;
   $("staffScope").onchange = renderStaff;
   async function loadStaff() {
+    if (identity?.workspace) {
+      $("staffLogin").hidden = true;
+      $("staffView").hidden = false;
+      for (const id of ["openClassButton", "openClassForm", "staffMonth", "staffScope", "staffSummary", "staffSessions", "staffDetail", "workspaceOpen", "workspaceClose"]) $(id).hidden = true;
+      document.querySelector('label[for="staffMonth"]').hidden = true;
+      $("workspacePanel").hidden = false;
+      if (!$("workspaceFrame").getAttribute("src")) $("workspaceFrame").src = "/ppg-online-workspace.html?v=14";
+      return;
+    }
     const n = ++staffSeq,
       g = identityGeneration;
     $("staffView").hidden = true;
@@ -1115,7 +1183,7 @@
       } catch (e) {
         chatError(e);
       }
-    }, 15000);
+    }, 3000);
   }
   for (const event of ["pointerdown", "keydown"])
     document.addEventListener(
@@ -1333,12 +1401,14 @@
     $("identityLabel").textContent = identity.name + " · " + identity.group;
     $("chatIdentity").textContent = identity.name;
     $("teacherMode").hidden = !identity.staff;
-    $("parentMode").hidden = !identity.parent;
-    $("login").hidden = !!token;
-    $("app").hidden = !token;
-    $("parent").hidden = !identity.parent;
+    $("parentMode").hidden = false;
+    $("parentMode").textContent = identity.parent ? "Beralih ke mode orang tua" : "Raport ketertiban saya";
+    $("login").hidden = true;
+    $("app").hidden = false;
+    $("parent").hidden = !identity.parent && !!identity.staff;
     $("teacher").hidden = identity.parent || !identity.staff;
-    $("chatPanel").hidden = identity.parent || identity.staff;
+    $("chatPanel").hidden = true;
+    markMode(!identity.parent && identity.staff ? "teacher" : "parent");
     $("chatLogin").hidden = !!chatToken;
     $("chatApp").hidden = !chatToken;
     $("workspaceOpen").hidden = !identity.workspace;
@@ -1348,7 +1418,8 @@
         "dk_attendance_unlock_grant_" + UBNBModuleAccess.identity.did,
         result.grant_token,
       );
-    if (token) await load();
+    if (identity.parent && token) await load();
+    else await loadPersonal();
     if (n !== identityGeneration) return;
     if (!identity.parent && identity.staff) await loadStaff();
     if (n !== identityGeneration) return;
@@ -1399,16 +1470,18 @@
       e.source !== $("workspaceFrame").contentWindow
     )
       return;
-    if (e.data?.type === "ubnb-ppg-back") $("workspaceClose").click();
+    if (e.data?.type === "ubnb-ppg-back") $("parentMode").click();
+    if (e.data?.type === "ubnb-ppg-chat") $("chatMode").click();
     if (e.data?.type === "ubnb-ppg-modules")
       location.assign("/dashboard-kelompok.html?modules=1");
     if (e.data?.type === "ubnb-ppg-logout") $("identityExit").click();
   });
   const onlineLogout = logoutAccount;
   $("identityExit").onclick = async () => {
-    await onlineLogout();
+    $("identityExit").disabled = true;
+    await Promise.race([onlineLogout(), new Promise(resolve => setTimeout(resolve, 1500))]).catch(() => {});
     UBNBModuleAccess.clear();
-    location.assign("/dashboard-kelompok.html");
+    location.replace("/dashboard-kelompok.html");
   };
   startOnline();
 })();
