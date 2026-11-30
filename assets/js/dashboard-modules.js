@@ -11,8 +11,7 @@
   const menu = document.createElement("section");
   menu.id = "ubnb-module-menu";
   menu.hidden = true;
-  menu.innerHTML =
-    '<div class="ubnb-module-menu-card"><h1>Pilih modul</h1><p data-name></p><div class="ubnb-module-options"><button data-database><b>Database</b><span>Data jamaah, pengurus, acara dan administrasi sesuai hak akses Anda.</span></button><button data-ppg><b>PPG Online</b><span>Laporan keluarga, kelas KBM dan pembinaan sesuai peran Anda.</span></button></div><p data-status role="status"></p><button data-exit>Keluar akun</button></div>';
+  menu.innerHTML = `<div class="ubnb-module-menu-card"><div class="module-welcome"><div><h1>Selamat Datang</h1><p>Pilih modul yang akan digunakan</p></div><p data-name></p></div><div class="ubnb-module-options"><button data-database><i aria-hidden="true">🗂️</i><b>Database Perwira</b><span>Data jamaah dan pengurus, sensus, acara, absensi kegiatan, pernikahan, serta administrasi Desa Perwira.</span><em>Jamaah · Sensus · Acara · Absensi</em><strong>Masuk Database Perwira</strong></button><button data-ppg><i aria-hidden="true">📚</i><b>PPG Online</b><span>Program Pembinaan Generasi Penerus. Raport keluarga, kelas KBM, kurikulum, dan Chat Konsultasi.</span><em>Raport · KBM · Kehadiran · Kurikulum</em><strong>Masuk PPG Online</strong></button></div><p data-status role="status"></p><div class="module-footer"><span>UBNB · Desa Perwira</span><button data-exit>Keluar akun</button></div></div>`;
   document.body.append(menu);
   const message = (text) =>
     (menu.querySelector("[data-status]").textContent = text);
@@ -126,16 +125,7 @@
     location.assign("/dashboard-kelompok.html");
   }
   menu.querySelector("[data-exit]").onclick = logout;
-  const oldLogout = window.keluar;
-  window.keluar = async () => {
-    const identity = access.identity;
-    access.clear();
-    if (identity)
-      access
-        .rpc("ppg_review_logout", {}, { selected: identity.token })
-        .catch(() => {});
-    return oldLogout?.();
-  };
+  window.keluar = logout;
   // Attendance continues using the existing grant-aware RPC and original permissions.
   window.dkAttendanceAuthenticate = async () => {
     if (!CU?.did) throw Error("Pilih akun dahulu");
@@ -163,48 +153,73 @@
     const wrap = document.getElementById("login-wrap");
     wrap.style.display = "flex";
     document.getElementById("app").style.display = "none";
-    wrap.innerHTML =
-      '<div class="login-box"><div class="login-logo"><h1>Dashboard Kelompok</h1><p>UBNB Desa Perwira</p></div><form id="module-name-form"><label for="module-name-search">Nama</label><input id="module-name-search" type="text" autocomplete="off" placeholder="Ketik nama Anda" style="width:100%;box-sizing:border-box;font:inherit;padding:12px;margin:8px 0"><label for="module-name-pick">Pilih nama yang sesuai</label><select id="module-name-pick" required style="width:100%;font:inherit;padding:12px;margin:8px 0"><option value="">Ketik minimal 2 huruf</option></select><p id="module-name-status" role="status"></p><button class="btn-login" type="submit">Masuk</button></form><p style="font-size:14px">Kunci Login diperiksa setelah Anda memilih modul.</p></div>';
+    wrap.innerHTML = `<div class="login-box"><div class="login-logo"><h1>Dashboard Kelompok</h1><p>UBNB Desa Perwira</p></div><form id="module-name-form"><label for="module-name-search">Nama Anda</label><input id="module-name-search" type="text" autocomplete="off" placeholder="Ketik nama Anda…" aria-autocomplete="list" aria-controls="module-name-results" aria-expanded="false"><div id="module-name-results" role="listbox" hidden></div><input id="module-name-pick" type="hidden"><p id="module-name-status" role="status">Ketik minimal 2 huruf, lalu pilih nama yang sesuai.</p><button class="btn-login" type="submit" disabled>Masuk</button></form></div>`;
     const search = document.getElementById("module-name-search"),
       pick = document.getElementById("module-name-pick"),
+      results = document.getElementById("module-name-results"),
       status = document.getElementById("module-name-status"),
-      form = document.getElementById("module-name-form");
+      form = document.getElementById("module-name-form"),
+      submit = form.querySelector('[type="submit"]');
+    const closeResults = () => { results.hidden = true; search.setAttribute("aria-expanded", "false"); };
     search.oninput = () => {
       const n = ++lookupGeneration;
       clearTimeout(timer);
-      pick.replaceChildren(new Option("Mencari nama…", ""));
+      pick.value = "";
+      submit.disabled = true;
+      results.replaceChildren();
+      closeResults();
+      if (search.value.trim().length < 2) {
+        status.textContent = "Ketik minimal 2 huruf, lalu pilih nama yang sesuai.";
+        return;
+      }
+      status.textContent = "Mencari nama…";
       timer = setTimeout(async () => {
         try {
-          const q = search.value.trim();
-          if (q.length < 2) {
-            pick.replaceChildren(new Option("Ketik minimal 2 huruf", ""));
-            return;
-          }
-          const d = await access.rpc("ppg_online_names", { p_query: q });
+          const d = await access.rpc("ppg_online_names", { p_query: search.value.trim() });
           if (n !== lookupGeneration) return;
-          pick.replaceChildren(new Option("Pilih nama Anda", ""));
-          for (const p of d.people)
-            pick.add(new Option(p.nama + " · " + p.group, p.did));
-          status.textContent = d.people.length ? "" : "Nama tidak ditemukan.";
+          for (const p of d.people || []) {
+            const b = document.createElement("button"), name = document.createElement("b"), group = document.createElement("small");
+            b.type = "button";
+            b.setAttribute("role", "option");
+            name.textContent = p.nama;
+            group.textContent = p.group;
+            b.append(name, group);
+            b.onclick = () => {
+              pick.value = p.did; search.value = p.nama;
+              closeResults(); submit.disabled = false;
+              status.textContent = p.nama + " · " + p.group;
+              submit.focus();
+            };
+            results.append(b);
+          }
+          results.hidden = !results.children.length;
+          search.setAttribute("aria-expanded", String(!results.hidden));
+          status.textContent = results.children.length ? "Pilih nama Anda di bawah." : "Nama tidak ditemukan.";
         } catch (e) {
           if (n === lookupGeneration) status.textContent = e.message;
         }
       }, 250);
     };
+    search.onkeydown = e => {
+      if (e.key === "ArrowDown" && !results.hidden) { e.preventDefault(); results.firstElementChild?.focus(); }
+      if (e.key === "Escape") closeResults();
+    };
+    results.onkeydown = e => {
+      if (e.key === "ArrowDown") { e.preventDefault(); e.target.nextElementSibling?.focus(); }
+      if (e.key === "ArrowUp") { e.preventDefault(); (e.target.previousElementSibling || search).focus(); }
+      if (e.key === "Escape") { closeResults(); search.focus(); }
+    };
     form.onsubmit = async (ev) => {
       ev.preventDefault();
-      const b = form.querySelector("button"),
-        n = ++loginGeneration;
-      b.disabled = true;
+      if (!pick.value || submit.disabled) return;
+      const n = ++loginGeneration;
+      submit.disabled = true;
       try {
         const person = await access.select(pick.value);
         if (n !== loginGeneration || !person) return;
         showModules();
-      } catch (e) {
-        status.textContent = e.message;
-      } finally {
-        b.disabled = false;
-      }
+      } catch (e) { status.textContent = e.message; }
+      finally { submit.disabled = !pick.value; }
     };
     if (new URLSearchParams(location.search).get("modules") === "1")
       try {

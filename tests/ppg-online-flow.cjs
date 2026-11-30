@@ -3,7 +3,7 @@ const fs = require("node:fs"),
   assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
 const tick = () => new Promise((r) => setImmediate(r));
-function environment(html) {
+function environment(html, options = {}) {
   const dom = new JSDOM(html, {
       url: "https://ubnb.pw/dashboard-kelompok.html",
       runScripts: "outside-only",
@@ -32,7 +32,7 @@ function environment(html) {
   w.URL.revokeObjectURL = () => {};
   let scheduled = 0;
   w.setTimeout = (fn, ms = 0) => {
-    if (ms < 10 && scheduled++ < 200)
+    if ((ms < 10 || (options.lookup && ms === 250)) && scheduled++ < 200)
       Promise.resolve().then(() => {
         if (!alive) return;
         try {
@@ -62,6 +62,7 @@ function environment(html) {
     pw: "PW4",
     dapukan: [{ dapukan: "MT Kelompok" }],
     can_edit: true,
+    ...options.profile,
   };
   const query = (table) => {
     calls.push({ table });
@@ -114,6 +115,16 @@ function environment(html) {
       a = JSON.parse(init.body);
     calls.push({ rpc: n, args: a });
     let d = { ok: true };
+    if (n === "raport_v2_publish") d = {ok:true,documents:7};
+    if (n === "ppg_online_names") d = {ok:true,people:[{did:"UAT-person",nama:"UAT Person",group:"PW4"}]};
+    if (n === "ppg_online_personal_report") d = {ok:true,events:[{date:"2026-11-20",name:"Sambung",status:"H"}]};
+    if (n === "ppg_online_children") d = {ok:true,children:[]};
+    if (n === "ppg_online_chat") {
+      if (a.p_action === "list") d={ok:true,threads:[{id:"UAT-thread",topic:"Ketertiban",child_name:"UAT Child",participants:["UAT Parent","UAT Teacher"],unread:1}]};
+      if (a.p_action === "read") d={ok:true,messages:[{id:1,sender:"UAT Parent",body:"Halo guru",mine:true,created_at:"2026-11-20T10:00:00Z"}]};
+    }
+    if (n === "ppg_online_photos") d={ok:true,photos:[]};
+    if (n === "ppg_online_followup") d={ok:true,tasks:[],participants:[]};
     if (n === "ppg_online_select")
       d = {
         ok: true,
@@ -138,8 +149,11 @@ function environment(html) {
                 staff: false,
                 family_token: "UAT-family",
                 workspace: false,
+                ...options.identity,
               },
+              ...(options.chat ? {pin_token:"UAT-pin"} : {}),
               profile,
+              ...(options.publishGrant ? {grant_token:"UAT-publish-grant"} : {}),
               expires_at: new Date(Date.now() + 3600000).toISOString(),
             }
           : { ok: true, enabled: false };
@@ -190,7 +204,7 @@ function evaluateScripts(env) {
     "dashboard-kelompok.html",
     "dashboard-kelompok-v1.html",
   ]) {
-    const env = environment(fs.readFileSync(path, "utf8"));
+    const env = environment(fs.readFileSync(path, "utf8"), {lookup:true});
     evaluateScripts(env);
     await tick();
     await tick();
@@ -207,6 +221,15 @@ function evaluateScripts(env) {
       0,
       "No PIN procedure before selecting a module",
     );
+    assert.equal($("module-name-pick").tagName,"INPUT","No second dropdown");
+    $("module-name-search").value="UA"; $("module-name-search").dispatchEvent(new w.Event("input"));
+    await tick(); await tick();
+    assert.equal($("module-name-results").children.length,1,"Suggestions appear while typing");
+    $("module-name-results").querySelector("button").click();
+    assert.equal($("module-name-pick").value,"UAT-person");
+    $("module-name-search").value="Different name"; $("module-name-search").dispatchEvent(new w.Event("input"));
+    assert.equal($("module-name-pick").value,"","Editing clears prior identity");
+    assert($("module-name-form").querySelector('[type="submit"]').disabled);
     await w.UBNBModuleAccess.select("UAT-person");
     await w.init();
     assert.equal($("ubnb-module-menu").hidden, false);
@@ -305,6 +328,83 @@ function evaluateScripts(env) {
     [],
   );
   online.close();
+  for (const staff of [false,true]) {
+    const env=environment(fs.readFileSync("ppg-online.html","utf8"),{identity:{parent:false,staff,workspace:staff,family_token:null},chat:true});
+    env.w.sessionStorage.setItem("ubnb_module_identity_v13",JSON.stringify({did:"UAT-person",token:"UAT-selected",expires_at:new Date(Date.now()+3600000).toISOString()}));
+    evaluateScripts(env);await tick();await tick();
+    [...env.w.document.querySelectorAll(".ubnb-module-lock button")].find(b=>b.textContent==="Set nanti").click();
+    await tick();await tick();await tick();
+    const $=id=>env.w.document.getElementById(id);
+    assert.equal($("personalReport").hidden,false,"Self report without children");
+    assert.equal($("childCalendarSection").hidden,true);
+    assert.match($("personalAttendance").textContent,/Sambung/);
+    assert.match($("personalStatus").textContent,/100/);
+    if(staff){
+      assert.match($("workspaceFrame").getAttribute("src"),/ppg-online-workspace/);
+      assert.equal($("workspacePanel").hidden,false,"Old PPG opens directly");
+      assert(!env.calls.some(c=>c.rpc==="ppg_online_staff_monitor"),"No replacement monitoring screen");
+    }
+    $("parentMode").click();assert.equal($("parent").hidden,false);
+    $("chatMode").click();await tick();await tick();
+    $("chatList").querySelector("button").click();await tick();await tick();await tick();
+    assert.equal($("chatRoom").hidden,false);
+    assert.equal($("chatSend").parentElement.id,"chatRoom");
+    assert($("chatMessages").querySelector(".chat-message.mine"));
+    assert.match($("chatMessages").textContent,/Halo guru/);
+    assert.equal($("followupPanel").open,false);
+    assert($("chatSend").compareDocumentPosition($("followupPanel"))&4,"Composer appears before followup");
+    $("chatBody").value="Balasan uji";
+    $("chatSend").dispatchEvent(new env.w.Event("submit",{cancelable:true}));await tick();await tick();
+    assert(env.calls.some(c=>c.rpc==="ppg_online_chat"&&c.args.p_action==="send"&&c.args.p_thread==="UAT-thread"&&c.args.p_body==="Balasan uji"));
+    env.w.sessionStorage.setItem("dashboard_kelompok_editor_session","stale");env.w.sessionStorage.setItem("dk_attendance_unlock_grant_UAT-person","stale");
+    env.w.UBNBModuleAccess.clear();
+    assert.equal(env.w.sessionStorage.getItem("dashboard_kelompok_editor_session"),null);
+    assert.equal(env.w.sessionStorage.getItem("dk_attendance_unlock_grant_UAT-person"),null);
+    assert.deepEqual(env.errors.map(e=>e.message),[]);
+    env.close();
+  }
+  for (const scope of ["PW4", "Desa", "denied", "needs-pin"]) {
+    const env=environment(fs.readFileSync("ppg-online.html","utf8"),{identity:{parent:false,staff:scope!=="denied",workspace:scope!=="denied",family_token:null},profile:scope==="denied"?{ok:false}:{scope:scope==="needs-pin"?"PW4":scope},publishGrant:scope!=="needs-pin"});
+    env.w.sessionStorage.setItem("ubnb_module_identity_v13",JSON.stringify({did:"UAT-person",token:"UAT-selected",expires_at:new Date(Date.now()+3600000).toISOString()}));
+    evaluateScripts(env);await tick();await tick();
+    [...env.w.document.querySelectorAll(".ubnb-module-lock button")].find(b=>b.textContent==="Set nanti").click();
+    await tick();await tick();await tick();
+    const $=id=>env.w.document.getElementById(id);
+    if(scope==="denied") {
+      assert.equal($("monthlyMode").hidden,true,"No publication UI for non-pengurus");
+    } else {
+      $("monthlyMode").click();
+      assert.equal($("monthlyPanel").hidden,false);
+      assert.equal($("teacher").hidden,true);
+      assert.equal($("monthlyScope").options.length,scope==="Desa"?5:1,"Scope follows server profile");
+      $("monthlyStart").value="2026-11-01";$("monthlyEnd").value="2026-11-28";
+      env.w.confirm=()=>false;
+      $("monthlyForm").dispatchEvent(new env.w.Event("submit",{cancelable:true}));await tick();
+      assert(!env.calls.some(c=>c.rpc==="raport_v2_publish"),"Cancel cannot publish");
+      env.w.confirm=()=>true;
+      $("monthlyStart").value="2026-11-29";
+      $("monthlyForm").dispatchEvent(new env.w.Event("submit",{cancelable:true}));await tick();
+      assert.match($("monthlyStatus").textContent,/Periode tidak valid/);
+      $("monthlyStart").value="2026-11-01";
+      $("monthlyForm").dispatchEvent(new env.w.Event("submit",{cancelable:true}));
+      $("monthlyForm").dispatchEvent(new env.w.Event("submit",{cancelable:true}));await tick();await tick();
+      if(scope==="needs-pin"){
+        assert(env.w.document.querySelector(".ubnb-module-lock"),"Unverified entry requires PIN to publish");
+        assert(!env.calls.some(c=>c.rpc==="raport_v2_publish"));
+        [...env.w.document.querySelectorAll(".ubnb-module-lock button")].find(b=>b.textContent==="Kembali").click();await tick();
+      }else{
+        const calls=env.calls.filter(c=>c.rpc==="raport_v2_publish");
+        assert.equal(calls.length,1,"Duplicate submits publish once");
+        assert.equal(calls[0].args.p_scope,scope);
+        assert.equal(calls[0].args.p_grant,"UAT-publish-grant");
+        assert.equal(calls[0].args.p_did,"UAT-person");
+        assert.match($("monthlyStatus").textContent,/Berhasil menerbitkan 7 raport/);
+      }
+      $("parentMode").click();assert.equal($("monthlyPanel").hidden,true);
+    }
+    assert.deepEqual(env.errors.map(e=>e.message),[]);
+    env.close();
+  }
   const workspace = environment(
     fs.readFileSync("ppg-online-workspace.html", "utf8"),
   );

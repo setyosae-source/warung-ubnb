@@ -38,7 +38,22 @@
       await init();
       hidePortal();
       window.ppgChoosePPG();
-      const observer = new MutationObserver(hidePortal);
+      function installReportsMenu() {
+        hidePortal();
+        if (!d.profile?.ok) return;
+        const menu = document.getElementById("nav39-menu");
+        if (!menu || document.getElementById("online-monthly-report")) return;
+        const details = document.createElement("details"), title = document.createElement("summary"), b = document.createElement("button");
+        details.id = "online-monthly-report";
+        title.textContent = "Laporan";
+        b.type = "button";
+        b.textContent = "Raport Bulanan";
+        b.onclick = () => parent.postMessage({type: "ubnb-ppg-monthly"}, location.origin);
+        details.append(title, b);
+        menu.append(details);
+      }
+      installReportsMenu();
+      const observer = new MutationObserver(installReportsMenu);
       observer.observe(document.body, {
         subtree: true,
         childList: true,

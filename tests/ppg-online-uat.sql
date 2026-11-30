@@ -17,6 +17,10 @@ begin
  entry_a:=public.ppg_online_access('ppg','skip');assert (entry_a->>'ok')::boolean and (entry_a->'identity'->>'parent')::boolean,'Set later grants parent mode';
  hdr:=jsonb_build_object('x-ubnb-ppg-session',sa->>'token','x-ubnb-ppg-entry',entry_a->>'entry_token');perform set_config('request.headers',hdr::text,true);
  assert (public.ppg_online_family_extra(entry_a->'identity'->>'family_token','2026-11')->>'ok')::boolean,'Set later permits family report';
+ d:=public.ppg_online_personal_report('2026-11');assert (d->>'ok')::boolean and d->>'did'=a,'Personal report belongs to selected account';
+ assert not (public.ppg_online_personal_report('2026-13')->>'ok')::boolean,'Reject invalid month';
+ assert not (public.ppg_online_personal_report(null)->>'ok')::boolean,'Reject null month';
+ assert not (public.ppg_online_personal_report('2099-01')->>'ok')::boolean,'Reject future month';
  assert not (public.ppg_online_chat('list')->>'ok')::boolean,'Set later cannot read communication';
  assert not (public.ppg_online_children()->>'ok')::boolean,'Set later cannot inspect communication contacts';
  assert not (public.ppg_online_push('save','{}')->>'ok')::boolean,'Set later cannot enroll private push';
@@ -39,11 +43,13 @@ begin
  sb:=public.ppg_online_select(b);perform set_config('request.headers',jsonb_build_object('x-ubnb-ppg-session',sb->>'token')::text,true);
  entry_b:=public.ppg_online_access('ppg','skip');assert (entry_b->>'ok')::boolean and (entry_b->'identity'->>'staff')::boolean,'Set later permits teacher mode';
  perform set_config('request.headers',jsonb_build_object('x-ubnb-ppg-session',sb->>'token','x-ubnb-ppg-entry',entry_b->>'entry_token')::text,true);
+ d:=public.ppg_online_personal_report('2026-11');assert (d->>'ok')::boolean and d->>'did'=b,'Teacher without children has own report';
  d:=public.ppg_online_open_class('PW4','Cabe Rawit Tahap A','2020-01-02');assert (d->>'ok')::boolean,'Set later permits assigned teacher class operations';sid:=d->>'id';
  assert exists(select 1 from public.ppg_class_session where session_id=sid),'Class mirror preserved';
  assert not (public.ppg_online_chat('list')->>'ok')::boolean,'Teacher still needs PIN for communication';
  perform set_config('request.headers',(hdr||jsonb_build_object('x-ubnb-ppg-session',sb->>'token'))::text,true);
  assert private.ppg_online_actor() is null,'Entry cannot be used with a different selected account';
+ assert not (public.ppg_online_personal_report('2026-11')->>'ok')::boolean,'Personal report rejects cross-account entry';
  assert not has_table_privilege('anon','private.ppg_online_entry','select'),'Module entries private';
  insert into online_uat_result values('Name selection, per-module PIN, repeat reminder, skip permissions, mandatory private PIN, canonical account lock and entry isolation',true);
 end $uat$;
