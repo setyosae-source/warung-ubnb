@@ -25,7 +25,6 @@
 
   $("ppgNavigation").append($("modeNav"));
   function markMode(mode) {
-    document.body.classList.toggle("staff-mode", mode === "teacher");
     document.body.classList.toggle("chat-mode", mode === "chat");
     if (mode !== "monthly") $("monthlyPanel").hidden = true;
     for (const id of ["parent", "teacher", "chat", "monthly"]) {
@@ -702,6 +701,10 @@
   const staffButton = $("teacherMode"),
     oldStaffMode = staffButton.onclick;
   staffButton.onclick = () => {
+    if (identity?.workspace) {
+      location.assign(workspacePage);
+      return;
+    }
     oldStaffMode();
     loadStaff();
   };
@@ -711,15 +714,6 @@
   $("staffMonth").onchange = loadStaff;
   $("staffScope").onchange = renderStaff;
   async function loadStaff() {
-    if (identity?.workspace) {
-      $("staffLogin").hidden = true;
-      $("staffView").hidden = false;
-      for (const id of ["openClassButton", "openClassForm", "staffMonth", "staffScope", "staffSummary", "staffSessions", "staffDetail", "workspaceOpen", "workspaceClose"]) $(id).hidden = true;
-      document.querySelector('label[for="staffMonth"]').hidden = true;
-      $("workspacePanel").hidden = false;
-      if (!$("workspaceFrame").getAttribute("src")) $("workspaceFrame").src = "/ppg-online-workspace.html?v=14";
-      return;
-    }
     const n = ++staffSeq,
       g = identityGeneration;
     $("staffView").hidden = true;
@@ -753,7 +747,6 @@
       staffRows = d.sessions || [];
       $("openClassButton").hidden = !(p.master || p.teacher);
       $("openClassForm").replaceChildren();
-      $("workspaceOpen").hidden = !identity?.workspace;
       $("staffView").hidden = false;
       $("staffStatus").textContent = "";
       renderStaff();
@@ -1550,6 +1543,8 @@
     }
   };
 
+  const workspacePage = "/ppg-online-workspace.html?v=16";
+  const requestedView = new URLSearchParams(location.search).get("view");
   let entryToken = "";
   UBNBModuleAccess.configure(SURL, SKEY);
   async function applyOnlineEntry(result) {
@@ -1571,14 +1566,14 @@
     $("parentMode").textContent = identity.parent ? "Beralih ke mode orang tua" : "Raport ketertiban saya";
     $("login").hidden = true;
     $("app").hidden = false;
-    $("parent").hidden = !identity.parent && !!identity.staff;
-    $("teacher").hidden = identity.parent || !identity.staff;
+    const showMonitoring = !identity.parent && identity.staff && !identity.workspace && !requestedView && !pendingThread;
+    $("parent").hidden = showMonitoring;
+    $("teacher").hidden = !showMonitoring;
     $("chatPanel").hidden = true;
-    markMode(!identity.parent && identity.staff ? "teacher" : "parent");
+    markMode(showMonitoring ? "teacher" : "parent");
     $("chatLogin").hidden = !!chatToken;
     $("chatApp").hidden = !chatToken;
     $("chatPanel").classList.toggle("chat-ready", !!chatToken);
-    $("workspaceOpen").hidden = !identity.workspace;
     $("onlineEntryStatus").textContent = "";
     if (result.grant_token)
       sessionStorage.setItem(
@@ -1588,7 +1583,7 @@
     if (identity.parent && token) await load();
     else await loadPersonal();
     if (n !== identityGeneration) return;
-    if (!identity.parent && identity.staff) await loadStaff();
+    if (showMonitoring) await loadStaff();
     if (n !== identityGeneration) return;
     if (chatToken) {
       await loadChatChildren();
@@ -1613,10 +1608,20 @@
       if (!person)
         throw Error("Pilih nama di Dashboard Kelompok terlebih dahulu.");
       accountToken = person.token;
+      if (requestedView === "logout" && sessionStorage.getItem("ubnb_ppg_workspace_logout") === person.token) {
+        const entry = UBNBModuleAccess.storedEntry();
+        if (entry?.selected === person.token) entryToken = entry.entry;
+        await $("identityExit").onclick();
+        return;
+      }
       const result = await UBNBModuleAccess.gate("ppg");
       if (result) {
+        if (result.identity?.ok && result.identity.workspace && !result.identity.parent && !requestedView && !pendingThread) {
+          location.replace(workspacePage);
+          return;
+        }
         await applyOnlineEntry(result);
-        if (new URLSearchParams(location.search).get("view") === "monthly") openMonthly();
+        if (requestedView === "monthly") openMonthly();
       }
       else
         $("onlineEntryStatus").textContent =
@@ -1625,30 +1630,9 @@
       $("onlineEntryStatus").textContent = e.message;
     }
   }
-  $("workspaceOpen").onclick = () => {
-    if (!identity?.workspace) return;
-    $("workspaceFrame").src = "/ppg-online-workspace.html";
-    $("workspacePanel").hidden = false;
-  };
-  $("workspaceClose").onclick = () => {
-    $("workspacePanel").hidden = true;
-    $("workspaceFrame").removeAttribute("src");
-  };
-  window.addEventListener("message", (e) => {
-    if (
-      e.origin !== location.origin ||
-      e.source !== $("workspaceFrame").contentWindow
-    )
-      return;
-    if (e.data?.type === "ubnb-ppg-monthly") openMonthly();
-    if (e.data?.type === "ubnb-ppg-back") $("parentMode").click();
-    if (e.data?.type === "ubnb-ppg-chat") $("chatMode").click();
-    if (e.data?.type === "ubnb-ppg-modules")
-      location.assign("/dashboard-kelompok.html?modules=1");
-    if (e.data?.type === "ubnb-ppg-logout") $("identityExit").click();
-  });
   const onlineLogout = logoutAccount;
   $("identityExit").onclick = async () => {
+    sessionStorage.removeItem("ubnb_ppg_workspace_logout");
     $("identityExit").disabled = true;
     await Promise.race([onlineLogout(), new Promise(resolve => setTimeout(resolve, 1500))]).catch(() => {});
     UBNBModuleAccess.clear();
