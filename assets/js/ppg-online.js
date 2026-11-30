@@ -1564,7 +1564,7 @@
     configurePublisher(result);
     $("teacherMode").hidden = !identity.staff;
     $("parentMode").hidden = false;
-    $("parentMode").textContent = identity.parent ? "Beralih ke mode orang tua" : "Raport ketertiban saya";
+    $("parentMode").textContent = identity.parent ? "Beralih ke peran orang tua" : "Raport ketertiban saya";
     $("login").hidden = true;
     $("app").hidden = false;
     const showMonitoring = !identity.parent && identity.staff && !identity.workspace && !requestedView && !pendingThread;
@@ -1617,8 +1617,9 @@
       }
       if (requestedView === "modes") {
         $("onlineEntryStatus").textContent = "";
-        $("identityLabel").textContent = person.name + " · " + person.group;
-        $("identityAccount").hidden = false;
+        $("rolePickerName").textContent = [person.name, person.group].filter(Boolean).join(" · ");
+        $("ppgNavigation").hidden = true;
+        document.body.classList.add("ppg-role-picker");
         $("modePicker").hidden = false;
         const entry = UBNBModuleAccess.storedEntry();
         if (entry?.selected === person.token && entry.profile?.ok && Date.parse(entry.expires_at) > Date.now())
@@ -1655,5 +1656,6 @@
     UBNBModuleAccess.clear();
     location.replace("/dashboard-kelompok.html");
   };
+  $("rolePickerExit").onclick = () => $("identityExit").click();
   startOnline();
 })();
