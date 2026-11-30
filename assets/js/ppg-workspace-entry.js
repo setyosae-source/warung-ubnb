@@ -9,8 +9,9 @@
   window.ppgShowPortal = hidePortal;
   window.ppgChooseDatabase = () =>
     location.assign("/dashboard-kelompok.html?modules=1");
-  window.ppgBackPortal = () =>
-    location.assign("/ppg-online/?view=parent");
+  const modesPage = "/ppg-online/?view=modes";
+  window.ppgBackPortal = () => location.assign(modesPage);
+  window.ppgScopeCancel34 = window.ppgBackPortal;
   window.keluar = () => {
     const selected = access.identity;
     if (selected) sessionStorage.setItem("ubnb_ppg_workspace_logout", selected.token);
@@ -41,22 +42,26 @@
       await init();
       hidePortal();
       window.ppgChoosePPG();
-      function installReportsMenu() {
+      function installOnlineMenu() {
         hidePortal();
         if (!d.profile?.ok) return;
         const menu = document.getElementById("nav39-menu");
-        if (!menu || document.getElementById("online-monthly-report")) return;
+        if (!menu || document.getElementById("online-menu")) return;
         const details = document.createElement("details"), title = document.createElement("summary"), b = document.createElement("button");
-        details.id = "online-monthly-report";
-        title.textContent = "Laporan";
+        details.id = "online-menu";
+        title.textContent = "PPG Online";
         b.type = "button";
         b.textContent = "Raport Bulanan";
         b.onclick = () => location.assign("/ppg-online/?view=monthly");
-        details.append(title, b);
+        const chat = document.createElement("button");
+        chat.type = "button";
+        chat.textContent = "Chat Konsultasi";
+        chat.onclick = () => location.assign("/ppg-online/?view=chat");
+        details.append(title, b, chat);
         menu.append(details);
       }
-      installReportsMenu();
-      const observer = new MutationObserver(installReportsMenu);
+      installOnlineMenu();
+      const observer = new MutationObserver(installOnlineMenu);
       observer.observe(document.body, {
         subtree: true,
         childList: true,
@@ -72,7 +77,7 @@
       msg.textContent = e.message;
       msg.style.cssText = "padding:24px;font:16px system-ui";
       const back = document.createElement("a");
-      back.href = "/ppg-online/?view=parent";
+      back.href = modesPage;
       back.textContent = "Kembali ke PPG Online";
       msg.append(document.createElement("br"), back);
       document.body.append(msg);

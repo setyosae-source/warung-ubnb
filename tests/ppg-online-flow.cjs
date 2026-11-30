@@ -353,7 +353,7 @@ function evaluateScripts(env) {
     if(staff){
       assert.equal($("workspaceFrame"), null, "No embedded workspace");
       $("teacherMode").click();
-      assert.deepEqual(env.navigation, [{ method: "assign", path: "/ppg-online-workspace.html?v=16" }]);
+      assert.deepEqual(env.navigation, [{ method: "assign", path: "/ppg-online-workspace.html?v=17" }]);
       assert(!env.calls.some(c=>c.rpc==="ppg_online_staff_monitor"),"No replacement monitoring screen");
     }
     $("parentMode").click();assert.equal($("parent").hidden,false);
@@ -449,13 +449,13 @@ function evaluateScripts(env) {
   [...direct.w.document.querySelectorAll(".ubnb-module-lock button")]
     .find(b => b.textContent === "Set nanti").click();
   await tick();
-  assert.deepEqual(direct.navigation, [{ method: "replace", path: "/ppg-online-workspace.html?v=16" }]);
+  assert.deepEqual(direct.navigation, [{ method: "replace", path: "/ppg-online-workspace.html?v=17" }]);
   assert.deepEqual(direct.errors.map(e => e.message), []);
   direct.close();
 
   const workspace = environment(
     fs.readFileSync("ppg-online-workspace.html", "utf8"),
-    { path: "/ppg-online-workspace.html?v=16" },
+    { path: "/ppg-online-workspace.html?v=17" },
   );
   workspace.w.sessionStorage.setItem(
     "ubnb_module_identity_v13",
@@ -488,15 +488,46 @@ function evaluateScripts(env) {
     [],
     "Extracted workspace loads its original dependencies",
   );
-  workspace.w.ppgBackPortal();
-  workspace.w.ppgChooseDatabase();
+  const button = id => workspace.w.document.getElementById(id);
+  workspace.w.ubnb69Menu.setupPPG();
+  button("ppg69-door-btn").click();
+  button("ppg69-switch").click();
+  button("ppg-scope-back").click();
+  button("ppg69-door-btn").click();
+  assert.match(button("ppg69-logout").textContent, /Keluar dari PPG/);
+  button("ppg69-logout").click();
+  const onlineMenu = button("online-menu");
+  const [reportLink, chatLink] = onlineMenu.querySelectorAll("button");
+  reportLink.click();
+  chatLink.click();
   workspace.w.keluar();
   assert.deepEqual(workspace.navigation, [
-    { method: "assign", path: "/ppg-online/?view=parent" },
+    { method: "assign", path: "/ppg-online/?view=modes" },
+    { method: "assign", path: "/ppg-online/?view=modes" },
     { method: "assign", path: "/dashboard-kelompok.html?modules=1" },
+    { method: "assign", path: "/ppg-online/?view=monthly" },
+    { method: "assign", path: "/ppg-online/?view=chat" },
     { method: "replace", path: "/ppg-online/?view=logout" },
   ]);
   assert.equal(workspace.w.sessionStorage.getItem("ubnb_ppg_workspace_logout"), "UAT-selected");
+
+  const picker = environment(fs.readFileSync("ppg-online/index.html", "utf8"), {
+    path: "/ppg-online/?view=modes",
+  });
+  picker.w.sessionStorage.setItem("ubnb_module_identity_v13", workspace.w.sessionStorage.getItem("ubnb_module_identity_v13"));
+  picker.w.sessionStorage.setItem("ubnb_ppg_online_entry_v13", JSON.stringify({
+    selected: "UAT-selected", entry: "UAT-entry", profile: {ok: true},
+    expires_at: new Date(Date.now() + 3600000).toISOString(),
+  }));
+  evaluateScripts(picker);
+  await tick();
+  assert.equal(picker.w.document.getElementById("modePicker").hidden, false);
+  assert.match(picker.w.document.getElementById("staffModeLink").href, /ppg-online-workspace\.html\?v=17$/);
+  assert.match(picker.w.document.querySelector("#modePicker a").href, /view=parent$/);
+  assert(!picker.calls.some(c => c.rpc === "ppg_online_access"), "Mode picker does not prompt for PIN");
+  assert.deepEqual(picker.errors.map(e => e.message), []);
+  picker.close();
+
   const logout = environment(fs.readFileSync("ppg-online/index.html", "utf8"), {
     path: "/ppg-online/?view=logout",
   });

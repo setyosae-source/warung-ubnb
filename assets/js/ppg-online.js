@@ -1543,7 +1543,7 @@
     }
   };
 
-  const workspacePage = "/ppg-online-workspace.html?v=16";
+  const workspacePage = "/ppg-online-workspace.html?v=17";
   const requestedView = new URLSearchParams(location.search).get("view");
   let entryToken = "";
   UBNBModuleAccess.configure(SURL, SKEY);
@@ -1558,6 +1558,7 @@
     $("identityPanel").hidden = true;
     $("identityAccount").hidden = false;
     $("modeNav").hidden = false;
+    $("modePickerLink").hidden = false;
     $("identityLabel").textContent = identity.name + " · " + identity.group;
     $("chatIdentity").textContent = identity.name;
     configurePublisher(result);
@@ -1614,14 +1615,30 @@
         await $("identityExit").onclick();
         return;
       }
+      if (requestedView === "modes") {
+        $("onlineEntryStatus").textContent = "";
+        $("identityLabel").textContent = person.name + " · " + person.group;
+        $("identityAccount").hidden = false;
+        $("modePicker").hidden = false;
+        const entry = UBNBModuleAccess.storedEntry();
+        if (entry?.selected === person.token && entry.profile?.ok && Date.parse(entry.expires_at) > Date.now())
+          $("staffModeLink").href = workspacePage;
+        $("modePickerTitle").focus();
+        return;
+      }
       const result = await UBNBModuleAccess.gate("ppg");
       if (result) {
-        if (result.identity?.ok && result.identity.workspace && !result.identity.parent && !requestedView && !pendingThread) {
+        const defaultWorkspace = !result.identity?.parent && !requestedView && !pendingThread;
+        if (result.identity?.ok && result.identity.workspace && (requestedView === "workspace" || defaultWorkspace)) {
           location.replace(workspacePage);
           return;
         }
         await applyOnlineEntry(result);
         if (requestedView === "monthly") openMonthly();
+        if (requestedView === "chat") openChat();
+        if (requestedView === "workspace" && result.identity?.staff) $("teacherMode").click();
+        if (requestedView === "workspace" && !result.identity?.staff)
+          $("onlineEntryStatus").textContent = "Akses Guru / Pengurus tidak tersedia untuk akun ini.";
       }
       else
         $("onlineEntryStatus").textContent =
