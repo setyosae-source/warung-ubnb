@@ -120,6 +120,7 @@ function environment(html, options = {}) {
       a = JSON.parse(init.body);
     calls.push({ rpc: n, args: a });
     let d = { ok: true };
+    if (n === "ppg_monthly_report_access") d = {ok:true,scopes:!profile.ok ? [] : profile.scope === "Desa" ? ["Desa","PW1","PW2","PW3","PW4"] : [profile.scope]};
     if (n === "raport_v2_publish") d = {ok:true,documents:7};
     if (n === "ppg_online_names") d = {ok:true,people:[{did:"UAT-person",nama:"UAT Person",group:"PW4"}]};
     if (n === "ppg_online_personal_report") d = {ok:true,events:[{date:"2026-11-20",name:"Sambung",status:"H"}],snapshot:options.personalSnapshot || null};
@@ -353,7 +354,7 @@ function evaluateScripts(env) {
     if(staff){
       assert.equal($("workspaceFrame"), null, "No embedded workspace");
       $("teacherMode").click();
-      assert.deepEqual(env.navigation, [{ method: "assign", path: "/ppg-online-workspace.html?v=17" }]);
+      assert.deepEqual(env.navigation, [{ method: "assign", path: "/ppg-online-workspace.html?v=19" }]);
       assert(!env.calls.some(c=>c.rpc==="ppg_online_staff_monitor"),"No replacement monitoring screen");
     }
     $("parentMode").click();assert.equal($("parent").hidden,false);
@@ -449,13 +450,13 @@ function evaluateScripts(env) {
   [...direct.w.document.querySelectorAll(".ubnb-module-lock button")]
     .find(b => b.textContent === "Set nanti").click();
   await tick();
-  assert.deepEqual(direct.navigation, [{ method: "replace", path: "/ppg-online-workspace.html?v=17" }]);
+  assert.deepEqual(direct.navigation, [{ method: "replace", path: "/ppg-online-workspace.html?v=19" }]);
   assert.deepEqual(direct.errors.map(e => e.message), []);
   direct.close();
 
   const workspace = environment(
     fs.readFileSync("ppg-online-workspace.html", "utf8"),
-    { path: "/ppg-online-workspace.html?v=17" },
+    { path: "/ppg-online-workspace.html?v=19" },
   );
   workspace.w.sessionStorage.setItem(
     "ubnb_module_identity_v13",
@@ -522,7 +523,7 @@ function evaluateScripts(env) {
   evaluateScripts(picker);
   await tick();
   assert.equal(picker.w.document.getElementById("modePicker").hidden, false);
-  assert.match(picker.w.document.getElementById("staffModeLink").href, /ppg-online-workspace\.html\?v=17$/);
+  assert.match(picker.w.document.getElementById("staffModeLink").href, /ppg-online-workspace\.html\?v=19$/);
   assert.match(picker.w.document.querySelector("#modePicker a").href, /view=parent$/);
   assert(!picker.calls.some(c => c.rpc === "ppg_online_access"), "Mode picker does not prompt for PIN");
   assert.deepEqual(picker.errors.map(e => e.message), []);

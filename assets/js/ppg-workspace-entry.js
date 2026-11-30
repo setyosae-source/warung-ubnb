@@ -42,6 +42,9 @@
       await init();
       hidePortal();
       window.ppgChoosePPG();
+      const request = (name, args) => access.rpc(name, args, { entry: entry.entry });
+      const permission = await request("ppg_monthly_report_access", {}).catch(() => ({ scopes: [] }));
+      const reportScopes = (permission.scopes || []).filter(s => /^PW[1-4]$/.test(s));
       function installOnlineMenu() {
         hidePortal();
         if (!d.profile?.ok) return;
@@ -51,17 +54,24 @@
         details.id = "online-menu";
         title.textContent = "PPG Online";
         b.type = "button";
-        b.textContent = "Raport Bulanan";
+        b.textContent = "Raport Keluarga & Pribadi";
         b.onclick = () => location.assign("/ppg-online/?view=monthly");
         const chat = document.createElement("button");
         chat.type = "button";
         chat.textContent = "Chat Konsultasi";
         chat.onclick = () => location.assign("/ppg-online/?view=chat");
-        details.append(title, b, chat);
+        details.append(title);
+        if (reportScopes.length) details.append(b);
+        details.append(chat);
         menu.append(details);
       }
-      installOnlineMenu();
-      const observer = new MutationObserver(installOnlineMenu);
+      function enhance() {
+        installOnlineMenu();
+        const page = document.getElementById("ppg-page-laporan");
+        window.UBNBMonthlyRecap?.install(page, reportScopes, request);
+      }
+      enhance();
+      const observer = new MutationObserver(enhance);
       observer.observe(document.body, {
         subtree: true,
         childList: true,
