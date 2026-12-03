@@ -56,3 +56,18 @@ Uji database nyata dalam BEGIN/ROLLBACK: dua grant sintetis dimasukkan ke privat
 Bukti pemanggil terbaru: assets/js/dashboard-current.js:2961 memanggil grant_check dengan CU.did dan token tersimpan; kegagalan menghapus grant dari sessionStorage. Enrollment PIN masih dirujuk pada baris3155. Ini memverifikasi pengecekan DID/expiry, bukan membuktikan enrollment PIN aman atau identitas pengurus valid. Helper grant masih tidak mensyaratkan status pengurus aktif; uji positif DID sintetis juga menunjukkan grant sendiri bukan bukti status pengurus.
 
 Tidak ada perubahan perilaku produksi pada run ini; hasil teknis adalah uji regresi positif/negatif yang sebelumnya belum dijalankan serta checkout/pemanggil terbaru. Rollback data uji selesai dan diverifikasi; rollback dokumentasi dengan revert commit. Belum ada frontend pengganti dipublikasikan atau guard baru diaktifkan. Pekerjaan berikut: pemetaan staff-pengurus unik dan uji sesi editor lintas akun; selesaikan klasifikasi fungsi termasuk penambahan baru sebelum menyatakan tahap1 selesai. pg_net, Auth password setting dan biaya tidak diubah.
+
+
+# Pembaruan 3 Desember 2026
+
+Main remote terbaru diperiksa: 3a042308e58d3c24c4c76b3bd04a32ed76b40585. Checkpoint dibaca ulang dari main. Tahap1 masih belum selesai. Lingkup terbatas: prasyarat pemetaan identitas editor dan regresi anonim; tidak ada guard produksi baru.
+
+Advisor langsung: UBNB ERROR0 WARN542 (270 anon definer +270 authenticated definer +extension1 +password1), INFO114. Panel ERROR0 WARN16 (7+8+1), INFO20. Warning UBNB +62 sejak 30 November; penyebab individual belum ditentukan. Semua tabel public UBNB masih RLS aktif (tanpa RLS=0).
+
+Schema dan definisi guard diverifikasi ulang. private.dk_attendance_session memiliki FK legacy_user_id ke users(id), pengurus_did nullable dan token sebagai PK. Kolom users yang bernama did/jamaah/pengurus tidak ditemukan; ini menunjukkan pemetaan eksplisit tidak tersedia melalui kolom tersebut, bukan bukti tidak adanya tabel pemetaan lain. Sesi DK yang belum kedaluwarsa saat pemeriksaan=0; tidak dapat menyimpulkan semua akun tidak aktif atau login tak digunakan.
+
+private.ubnb_assert_editor masih menerima pengurus_did yang cocok, pengecualian pemilik/admin, dan fallback pencocokan nama. Jangan menghapus fallback hanya karena sesi DK saat ini kosong. Pemetaan identitas berbasis nama tetap prioritas P1 dan memerlukan pemetaan eksplisit serta uji akun sebelum aktivasi.
+
+Uji transaksi rollback sebagai anon, headers kosong dan JWT anon: public.ubnb_secure_session('staff') menghasilkan NULL. Ini membuktikan sesi staff tidak dipulihkan tanpa token pada kasus tersebut, bukan membuktikan seluruh RPC editor aman. Tidak membuat akun/grant/sesi fixture; tidak ada data finansial atau pengguna aktual diubah. Uji positif/lintas akun editor masih belum selesai, karena perlu fixture akun terisolasi yang memenuhi FK dan schema aktual. Tidak menggunakan akun nyata untuk membuat sesi uji.
+
+Perubahan persisten hanya dokumentasi. Rollback dengan revert commit. Berikutnya: petakan tabel penghubung identitas yang mungkin sudah ada, periksa schema minimal users dan trigger, siapkan fixture akun sintetis dalam transaksi rollback untuk guard editor, lalu frontend pengganti sebelum guard database. Inventaris seluruh fungsi dan tahap2–7 belum selesai. Tidak ada klaim target tuntas; tidak ada perubahan pg_net, paket atau biaya.
