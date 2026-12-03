@@ -8913,30 +8913,20 @@ function bukaPPOBDetail(id){
 }
 
 async function lunasiPPOB(id){
-  const p=aPPOB.find(x=>x.id===id);if(!p)return;
-  await sb.from('ppob').update({status_bayar:'lunas'}).eq('id',id);
-  // === AUTO-POST: pelunasan piutang PPOB ===
-  try{
-    const kasUtama=_getKasWarungDefault();
-    if(kasUtama){
-      const kuCoa=_coaFromKas(kasUtama.id);
-      await _postTransaksi({
-        kasId:kasUtama.id, tipe:'masuk', jumlah:p.harga_jual, kategori:'ppob',
-        refType:'ppob', refId:p.id, tanggal:p.tanggal,
-        keterangan:'Pelunasan PPOB - '+p.produk+(p.nama?' - '+p.nama:''),
-        jurnalDetails:[
-          {coa_id:kuCoa.id,kode_akun:kuCoa.kode,nama_akun:kuCoa.nama,debit:p.harga_jual,kredit:0},
-          {coa_id:_COA.PIUTANG_USAHA.id,kode_akun:_COA.PIUTANG_USAHA.kode,nama_akun:_COA.PIUTANG_USAHA.nama,debit:0,kredit:p.harga_jual}
-        ]
-      });
-    }
-  }catch(e){console.error('Posting jurnal lunasi PPOB gagal:',e);toast('⚠ Jurnal gagal: '+e.message,true);}
-  // Update hutang terkait PPOB
-  await sb.from('hutang').update({lunas:true}).eq('ref_type','ppob').eq('lunas',false).like('ket','PPOB: '+p.produk+'%');
+  // The PPOB trigger records the receipt and closes the linked receivable.
+  const { data, error } = await sb.from('ppob')
+    .update({ status_bayar: 'lunas' })
+    .eq('id', id)
+    .eq('status_bayar', 'belum')
+    .select('id');
+  if (error) {
+    toast('Pelunasan PPOB gagal: ' + error.message, true);
+    return;
+  }
   await lKas();await lPPOB();await lH();
-  renderPPOBRiwayat();;renderHutang();renderDashKas();
+  renderPPOBRiwayat();renderHutang();renderDashKas();
   resetTagihanCache();
-  toast('PPOB dilunasi!');
+  toast(data.length ? 'PPOB dilunasi!' : 'Tidak ada PPOB belum lunas yang diperbarui.');
 }
 
 function editPPOB(id){
