@@ -2665,15 +2665,17 @@ body.pemilik .page.active.role-pemilik-only{display:block;}
   </div>
 </div>
 
-<div class="modal-overlay" id="modal-ppob-bayar">
+<div class="modal-overlay" id="modal-piutang-bayar">
   <div class="modal">
-    <div class="modal-title">Catat pembayaran PPOB</div>
-    <p id="ppob-bayar-ringkasan"></p>
-    <form id="ppob-bayar-form" onsubmit="simpanPelunasanPPOB(event)">
-      <label for="ppob-bayar-tanggal">Tanggal uang diterima</label>
-      <input type="date" id="ppob-bayar-tanggal" name="tanggal" required>
-      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
-        <button type="button" class="btn" onclick="closeModal('modal-ppob-bayar')">Batal</button>
+    <div class="modal-title">Catat pembayaran piutang</div>
+    <p id="piutang-bayar-ringkasan"></p>
+    <form id="piutang-bayar-form" onsubmit="simpanPembayaranPiutang(event)">
+      <div class="irow"><label for="piutang-bayar-tanggal">Tanggal uang diterima</label>
+      <input type="date" id="piutang-bayar-tanggal" name="tanggal" required></div>
+      <div class="irow" id="piutang-bayar-nominal-row"><label for="piutang-bayar-nominal">Nominal pembayaran</label>
+      <input type="number" id="piutang-bayar-nominal" name="jumlah" min="1" step="1" required></div>
+      <div class="btn-row">
+        <button type="button" class="btn" onclick="closeModal('modal-piutang-bayar')">Batal</button>
         <button type="submit" class="btn primary">Simpan pembayaran</button>
       </div>
     </form>
@@ -4884,7 +4886,7 @@ async function hapusTransaksiJual(id){
   }
 }
 
-async function lunasTransaksi(id){await sb.from('transaksi').update({status_bayar:'lunas'}).eq('id',id);await lT();renderRiwayatJual();resetTagihanCache();toast('Dilunasi!');}
+function lunasTransaksi(id){ bukaPembayaranSumber('transaksi', id); }
 
 /* STRUK */
 function tampilStruk(tx){
@@ -6418,7 +6420,7 @@ async function lihatSumberHutang(refType, refId){
   }
 }
 
-async function lunasinHutang(id){await sb.from('hutang').update({lunas:true}).eq('id',id);await lH();renderHutang();resetTagihanCache();toast('Dilunasi');}
+async function lunasinHutang(id){const h=aH.find(row=>row.id===id);if(h?.tipe==='piutang'){bukaPembayaranPiutang([h]);return;}await sb.from('hutang').update({lunas:true}).eq('id',id);await lH();renderHutang();resetTagihanCache();toast('Dilunasi');}
 async function hapusHutang(id){
   const h=aH.find(x=>x.id===id);if(!h)return;
   const msg=h.ref_type?'Hapus catatan hutang/piutang ini?\n(Transaksi sumbernya tidak akan dihapus)':'Hapus catatan hutang/piutang ini?';
@@ -8927,43 +8929,7 @@ function bukaPPOBDetail(id){
   openModal('modal-ppob-detail');
 }
 
-function lunasiPPOB(id){
-  const transaksi = aPPOB.find(p => p.id === id && p.status_bayar === 'belum');
-  if (!transaksi) return;
-  const form = document.getElementById('ppob-bayar-form');
-  const tanggal = form.elements.tanggal;
-  const hariIni = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
-  form.dataset.id = String(id);
-  tanggal.min = transaksi.tanggal || '';
-  tanggal.max = hariIni;
-  tanggal.value = hariIni;
-  document.getElementById('ppob-bayar-ringkasan').textContent = fmt(transaksi.harga_jual) + ' · ' + transaksi.produk;
-  openModal('modal-ppob-bayar');
-}
-
-async function simpanPelunasanPPOB(event){
-  event.preventDefault();
-  const form = event.currentTarget;
-  const tombol = form.querySelector('button[type=submit]');
-  tombol.disabled = true;
-  try {
-    const { data, error } = await sb.rpc('ubnb_lunasi_ppob', {
-      p_id: Number(form.dataset.id),
-      p_tanggal: form.elements.tanggal.value
-    });
-    if (error) throw error;
-    closeModal('modal-ppob-bayar', true);
-    closeModal('modal-ppob-detail', true);
-    await lKas();await lPPOB();await lH();
-    renderPPOBRiwayat();renderHutang();renderDashKas();
-    resetTagihanCache();
-    toast(data ? 'Pembayaran PPOB dicatat.' : 'PPOB sudah lunas.');
-  } catch (error) {
-    toast('Gagal mencatat pembayaran PPOB: ' + error.message, true);
-  } finally {
-    tombol.disabled = false;
-  }
-}
+function lunasiPPOB(id){ bukaPembayaranSumber('ppob', id); }
 
 function editPPOB(id){
   const p=aPPOB.find(x=>x.id===id);if(!p)return;
@@ -13674,12 +13640,12 @@ function buildTagihanMap(){
     const nama=t.nama_display||t.pelanggan||'Pelanggan Umum';
     const iNames=(t.items||[]).map(i=>i.nama+(i.qty>1?' x'+i.qty:'')).join(', ').slice(0,80);
     add(nama,{sumber:'warung',label:'Warung',color:'#10b981',ref_id:t.id,
-      tgl:t.tgl_transaksi||t.waktu,keterangan:iNames||'Penjualan warung',nilai:t.total});
+      tgl:t.tgl_transaksi||t.waktu,keterangan:iNames||'Penjualan warung',nilai:Number(aH.find(h=>!h.lunas&&h.ref_type==='transaksi'&&h.ref_id===t.id)?.jml ?? t.total)});
   });
   // 2. PPOB belum bayar
   (aTagihanPPOB||[]).forEach(p=>{
     add(p.nama||'Pelanggan Umum',{sumber:'ppob',label:'PPOB',color:'#8b5cf6',ref_id:p.id,
-      tgl:p.tanggal,keterangan:p.produk+(p.catatan?' - '+p.catatan:''),nilai:p.harga_jual});
+      tgl:p.tanggal,keterangan:p.produk+(p.catatan?' - '+p.catatan:''),nilai:Number(aH.find(h=>!h.lunas&&h.ref_type==='ppob'&&h.ref_id===p.id)?.jml ?? p.harga_jual)});
   });
   // 3. Hutang manual (piutang bukan ref ppob/transaksi — hindari dobel)
   (aH||[]).filter(h=>h.tipe==='piutang'&&!h.lunas&&h.ref_type!=='ppob'&&h.ref_type!=='transaksi').forEach(h=>{
@@ -14019,153 +13985,77 @@ function _coaFromKas(kasId){
   return {id:null,kode:k.kode_coa,nama:k.nama};
 }
 
+let pembayaranPiutang = [];
+
+function bukaPembayaranSumber(jenis, id){
+  const tagihan = aH.find(h => h.tipe === 'piutang' && !h.lunas && h.ref_type === jenis && h.ref_id === id);
+  if (!tagihan) return toast('Piutang aktif tidak ditemukan. Muat ulang data.', true);
+  bukaPembayaranPiutang([tagihan]);
+}
+
+function bukaPembayaranPiutang(tagihan){
+  if (!tagihan.length) return;
+  pembayaranPiutang = tagihan.map(h => ({ id: h.id, sisa: Number(h.jml), token: crypto.randomUUID() }));
+  const form = document.getElementById('piutang-bayar-form');
+  form.reset();
+  form.elements.tanggal.max = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+  const tunggal = tagihan.length === 1;
+  document.getElementById('piutang-bayar-nominal-row').hidden = !tunggal;
+  form.elements.jumlah.disabled = !tunggal;
+  if (tunggal) {
+    form.elements.jumlah.max = pembayaranPiutang[0].sisa;
+    form.elements.jumlah.value = pembayaranPiutang[0].sisa;
+  }
+  document.getElementById('piutang-bayar-ringkasan').textContent =
+    tagihan.length + ' tagihan · sisa ' + fmt(pembayaranPiutang.reduce((total, h) => total + h.sisa, 0));
+  openModal('modal-piutang-bayar');
+}
+
 async function _eksekusiLunasi(items){
-  const btn=event?.target;
-  if(btn){btn.disabled=true;btn.textContent='⏳ Memproses...';}
-  let berhasil=0,gagal=0;
-  const tglHari=new Date().toISOString().slice(0,10);
+  if (items.some(i => i.sumber === 'bmt')) {
+    toast('Catat angsuran BMT melalui aplikasi BMT. Untuk Tagihan, pilih item Warung, PPOB, atau Manual.', true);
+    return;
+  }
+  const tagihan = items.map(i => aH.find(h => h.tipe === 'piutang' && !h.lunas && (
+    i.sumber === 'manual' ? h.id === i.ref_id :
+    h.ref_type === (i.sumber === 'warung' ? 'transaksi' : 'ppob') && h.ref_id === i.ref_id
+  )));
+  if (tagihan.some(h => !h)) return toast('Ada piutang aktif yang tidak ditemukan. Muat ulang data.', true);
+  bukaPembayaranPiutang(tagihan);
+}
 
-  for(const item of items){
-    try{
-      const noJurnal=await _nextNoJurnal();
-
-      if(item.sumber==='warung'){
-        // 1. Update status transaksi & hutang
-        await sb.from('transaksi').update({status_bayar:'lunas'}).eq('id',item.ref_id);
-        await sb.from('hutang').update({lunas:true}).eq('ref_type','transaksi').eq('ref_id',item.ref_id);
-        // 2. Jurnal pelunasan piutang usaha warung:
-        //    Debit  Kas Utama (Bendahara)   [uang masuk]
-        //    Kredit Piutang Usaha           [piutang berkurang]
-        await _insertJurnal(
-          noJurnal, tglHari,
-          'Pelunasan Piutang Warung - '+item.keterangan.slice(0,60),
-          'TRX-'+item.ref_id,
-          [
-            {coa_id:_COA.KAS_UTAMA.id, kode_akun:_COA.KAS_UTAMA.kode, nama_akun:_COA.KAS_UTAMA.nama,
-              debit:item.nilai, kredit:0},
-            {coa_id:_COA.PIUTANG_USAHA.id, kode_akun:_COA.PIUTANG_USAHA.kode, nama_akun:_COA.PIUTANG_USAHA.nama,
-              debit:0, kredit:item.nilai}
-          ]
-        );
-        const t=aT.find(x=>x.id===item.ref_id);
-        if(t)t.status_bayar='lunas';
-        aTagihanWarung=aTagihanWarung.filter(x=>x.id!==item.ref_id);
+async function simpanPembayaranPiutang(event){
+  event.preventDefault();
+  const form = event.currentTarget;
+  const tombol = form.querySelector('button[type=submit]');
+  if (tombol.disabled) return;
+  tombol.disabled = true;
+  const gagal = [];
+  const nominal = form.elements.jumlah.disabled ? null : Number(form.elements.jumlah.value);
+  try {
+    for (const h of pembayaranPiutang) {
+      try {
+        const { error } = await sb.rpc('ubnb_bayar_piutang', {
+          p_id: h.id, p_tanggal: form.elements.tanggal.value, p_jumlah: nominal, p_token: h.token
+        });
+        if (error) throw error;
+      } catch (error) {
+        gagal.push(h);
+        toast('Pembayaran #' + h.id + ' gagal: ' + error.message, true);
       }
-
-      else if(item.sumber==='ppob'){
-        // 1. Update status
-        await sb.from('ppob').update({status_bayar:'lunas'}).eq('id',item.ref_id);
-        await sb.from('hutang').update({lunas:true}).eq('ref_type','ppob').eq('ref_id',item.ref_id);
-        // 2. Jurnal pelunasan piutang PPOB:
-        //    Debit  Kas Utama (Bendahara)   [uang masuk dari pelanggan]
-        //    Kredit Penjualan PPOB          [piutang PPOB berkurang — sudah dicatat saat transaksi]
-        // Note: saat PPOB belum bayar, jurnal asli sudah Debit Kas PPOB Kredit Penjualan PPOB
-        // Saat pelunasan: pelanggan bayar cash → Debit Kas Utama, Kredit Piutang Usaha
-        // Cari apakah ada Piutang Usaha dari PPOB, kalau tidak ada pakai Penjualan PPOB
-        await _insertJurnal(
-          noJurnal, tglHari,
-          'Pelunasan Piutang PPOB - '+item.keterangan.slice(0,60),
-          'PPOB-'+item.ref_id,
-          [
-            {coa_id:_COA.KAS_UTAMA.id, kode_akun:_COA.KAS_UTAMA.kode, nama_akun:_COA.KAS_UTAMA.nama,
-              debit:item.nilai, kredit:0},
-            {coa_id:_COA.PIUTANG_USAHA.id, kode_akun:_COA.PIUTANG_USAHA.kode, nama_akun:_COA.PIUTANG_USAHA.nama,
-              debit:0, kredit:item.nilai}
-          ]
-        );
-        aTagihanPPOB=aTagihanPPOB.filter(x=>x.id!==item.ref_id);
-      }
-
-      else if(item.sumber==='manual'){
-        // Hutang manual: hanya update lunas, insert jurnal umum
-        await sb.from('hutang').update({lunas:true}).eq('id',item.ref_id);
-        await _insertJurnal(
-          noJurnal, tglHari,
-          'Pelunasan Piutang Manual - '+item.keterangan.slice(0,60),
-          'MANUAL-'+item.ref_id,
-          [
-            {coa_id:_COA.KAS_UTAMA.id, kode_akun:_COA.KAS_UTAMA.kode, nama_akun:_COA.KAS_UTAMA.nama,
-              debit:item.nilai, kredit:0},
-            {coa_id:_COA.PIUTANG_USAHA.id, kode_akun:_COA.PIUTANG_USAHA.kode, nama_akun:_COA.PIUTANG_USAHA.nama,
-              debit:0, kredit:item.nilai}
-          ]
-        );
-      }
-
-      else if(item.sumber==='bmt'){
-        // BMT: insert bmt_angsuran sejumlah bulan tunggak
-        const akad=aTagihanBMT.find(x=>x.id===item.ref_id);
-        if(akad){
-          const t=hitungTunggakanBMT(akad);
-          // Hitung proporsi pokok & margin per bulan dari sisa_angsuran
-          // Pakai rasio akad: pokok = plafon/(jangka), margin = sisa margin/bulan
-          const angTotal=t.angPerBulan;
-          // insert angsuran per bulan tunggak
-          for(let b=0;b<t.tunggakanBulan;b++){
-            const{data:ang}=await sb.from('bmt_angsuran').insert([{
-              akad_id:akad.id,
-              jumlah:angTotal,
-              tgl_bayar:tglHari,
-              keterangan:'Tunggakan bln '+(t.sudahBayar+b+1)+' - Lunasi via Tagihan Per Orang',
-              operator:CU?.username||'sistem'
-            }]).select('id').single();
-
-            // Jurnal per angsuran: ambil proporsi pokok & margin
-            // Dari bmt_akad: total_angsuran = sudah bayar, sisa_angsuran = sisa pokok+margin
-            // Rasio sederhana: margin per bulan = (total_margin_akad) / jangka
-            // Cari nilai margin dari jurnal akad (jika tidak, pakai estimasi 10% dari angsuran)
-            const marginPerBulan=Math.round(angTotal*0.1); // fallback 10%
-            const pokokPerBulan=angTotal-marginPerBulan;
-
-            const noJurnalAng=await _nextNoJurnal();
-            await _insertJurnal(
-              noJurnalAng, tglHari,
-              'Angsuran BMT - '+_normNama(akad.nama_jamaah)+' ('+akad.no_akad+')',
-              'ANG-'+item.ref_id+'-'+(t.sudahBayar+b+1),
-              [
-                {coa_id:_COA.KAS_BMT.id, kode_akun:_COA.KAS_BMT.kode, nama_akun:_COA.KAS_BMT.nama,
-                  debit:angTotal, kredit:0},
-                {coa_id:_COA.PIUTANG_POKOK.id, kode_akun:_COA.PIUTANG_POKOK.kode, nama_akun:_COA.PIUTANG_POKOK.nama,
-                  debit:0, kredit:pokokPerBulan},
-                {coa_id:_COA.PIUTANG_LABA.id, kode_akun:_COA.PIUTANG_LABA.kode, nama_akun:_COA.PIUTANG_LABA.nama,
-                  debit:0, kredit:marginPerBulan}
-              ]
-            );
-          }
-
-          // Update total_angsuran & cek lunas
-          const totalBaru=(parseFloat(akad.total_angsuran)||0)+t.tunggakanNilai;
-          await sb.from('bmt_akad').update({total_angsuran:totalBaru}).eq('id',akad.id);
-          const sisaBaru=(parseFloat(akad.sisa_angsuran)||0)-t.tunggakanNilai;
-          if(sisaBaru<=0){
-            await sb.from('bmt_akad').update({status:'Lunas'}).eq('id',akad.id);
-          }
-          akad.total_angsuran=totalBaru;
-          akad.sisa_angsuran=Math.max(0,sisaBaru);
-          if(sisaBaru<=0)aTagihanBMT=aTagihanBMT.filter(x=>x.id!==akad.id);
-        }
-      }
-      berhasil++;
-    }catch(e){
-      console.error('_eksekusiLunasi error item',item,e);
-      gagal++;
     }
+    pembayaranPiutang = gagal;
+    if (!gagal.length) {
+      closeModal('modal-piutang-bayar', true);
+      if (document.getElementById('modal-ppob-detail').classList.contains('open')) closeModal('modal-ppob-detail', true);
+      toast('Pembayaran piutang dicatat.');
+    }
+    await Promise.all([lKas(),lH(),lT(),lPPOB()]);
+    renderHutang();renderRiwayatJual();renderPPOBRiwayat();renderDashKas();
+    resetTagihanCache();
+  } finally {
+    tombol.disabled = false;
   }
-
-  // Reload data fresh
-  await Promise.all([lH(),lT(),lPPOB()]);
-  if(items.some(i=>i.sumber==='bmt')){
-    const{data}=await sb.from('bmt_akad')
-      .select('id,no_akad,nama_jamaah,jangka,angsuran_perbulan,tanggal_akad,total_angsuran,sisa_angsuran')
-      .eq('status','Belum Lunas');
-    aTagihanBMT=data||[];
-  }
-  renderHutang();
-  renderTagihan();
-  resetTagihanCache();
-  _tagihanLoaded=true;
-  const msg=gagal>0?'⚠️ '+berhasil+' berhasil, '+gagal+' gagal':'✅ '+berhasil+' tagihan dilunasi + jurnal dibuat!';
-  toast(msg,gagal>0);
 }
 
 function searchTagihan(q){
