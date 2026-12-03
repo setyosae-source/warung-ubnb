@@ -2665,6 +2665,21 @@ body.pemilik .page.active.role-pemilik-only{display:block;}
   </div>
 </div>
 
+<div class="modal-overlay" id="modal-ppob-bayar">
+  <div class="modal">
+    <div class="modal-title">Catat pembayaran PPOB</div>
+    <p id="ppob-bayar-ringkasan"></p>
+    <form id="ppob-bayar-form" onsubmit="simpanPelunasanPPOB(event)">
+      <label for="ppob-bayar-tanggal">Tanggal uang diterima</label>
+      <input type="date" id="ppob-bayar-tanggal" name="tanggal" required>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+        <button type="button" class="btn" onclick="closeModal('modal-ppob-bayar')">Batal</button>
+        <button type="submit" class="btn primary">Simpan pembayaran</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- MODAL BARCODE SCANNER -->
 <div class="modal-overlay" id="modal-scanner">
   <div class="modal">
@@ -6457,7 +6472,7 @@ function renderHutang(){
         ${!h.ref_type?'<span class="badge" style="font-size:10px">📝 Manual</span>':''}
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
-        ${!h.lunas?`<button class="btn sm primary" style="flex:1" onclick="lunasinHutang(${h.id})">✓ Tandai Lunas</button>`:''}
+        ${!h.lunas?`<button class="btn sm primary" style="flex:1" onclick="lunasinHutang(${h.id})">Catat pembayaran</button>`:''}
         ${h.ref_type?
           `<button class="btn sm teal" style="flex:1" onclick="lihatSumberHutang('${h.ref_type}',${h.ref_id||0})">🔗 Lihat Sumber</button>
            <button class="btn sm danger" onclick="hapusHutang(${h.id})">🗑️</button>`
@@ -8906,27 +8921,48 @@ function bukaPPOBDetail(id){
     </div>
     <div style="display:flex;flex-direction:column;gap:8px">
       <button class="btn primary" style="width:100%" onclick="tampilStrukPPOB(${p.id});setTimeout(()=>closeModal('modal-ppob-detail',true),50)">🧾 Cetak Struk</button>
-      ${p.status_bayar==='belum'?`<button class="btn primary" style="width:100%" onclick="lunasiPPOB(${p.id});closeModal('modal-ppob-detail')">✓ Tandai Lunas</button>`:''}
+      ${p.status_bayar==='belum'?`<button class="btn primary" style="width:100%" onclick="lunasiPPOB(${p.id})">✓ Tandai Lunas</button>`:''}
       <button class="btn danger" style="width:100%" onclick="hapusPPOB(${p.id});closeModal('modal-ppob-detail')">🗑️ Hapus</button>
     </div>`;
   openModal('modal-ppob-detail');
 }
 
-async function lunasiPPOB(id){
-  // The PPOB trigger records the receipt and closes the linked receivable.
-  const { data, error } = await sb.from('ppob')
-    .update({ status_bayar: 'lunas' })
-    .eq('id', id)
-    .eq('status_bayar', 'belum')
-    .select('id');
-  if (error) {
-    toast('Pelunasan PPOB gagal: ' + error.message, true);
-    return;
+function lunasiPPOB(id){
+  const transaksi = aPPOB.find(p => p.id === id && p.status_bayar === 'belum');
+  if (!transaksi) return;
+  const form = document.getElementById('ppob-bayar-form');
+  const tanggal = form.elements.tanggal;
+  const hariIni = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+  form.dataset.id = String(id);
+  tanggal.min = transaksi.tanggal || '';
+  tanggal.max = hariIni;
+  tanggal.value = hariIni;
+  document.getElementById('ppob-bayar-ringkasan').textContent = fmt(transaksi.harga_jual) + ' · ' + transaksi.produk;
+  openModal('modal-ppob-bayar');
+}
+
+async function simpanPelunasanPPOB(event){
+  event.preventDefault();
+  const form = event.currentTarget;
+  const tombol = form.querySelector('button[type=submit]');
+  tombol.disabled = true;
+  try {
+    const { data, error } = await sb.rpc('ubnb_lunasi_ppob', {
+      p_id: Number(form.dataset.id),
+      p_tanggal: form.elements.tanggal.value
+    });
+    if (error) throw error;
+    closeModal('modal-ppob-bayar', true);
+    closeModal('modal-ppob-detail', true);
+    await lKas();await lPPOB();await lH();
+    renderPPOBRiwayat();renderHutang();renderDashKas();
+    resetTagihanCache();
+    toast(data ? 'Pembayaran PPOB dicatat.' : 'PPOB sudah lunas.');
+  } catch (error) {
+    toast('Gagal mencatat pembayaran PPOB: ' + error.message, true);
+  } finally {
+    tombol.disabled = false;
   }
-  await lKas();await lPPOB();await lH();
-  renderPPOBRiwayat();renderHutang();renderDashKas();
-  resetTagihanCache();
-  toast(data.length ? 'PPOB dilunasi!' : 'Tidak ada PPOB belum lunas yang diperbarui.');
 }
 
 function editPPOB(id){
