@@ -74,7 +74,10 @@ Deno.serve(async request => {
       const candidate = text.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'').trim();
       return candidate.startsWith('{') || candidate.startsWith('[') ? null : text;
     };
-    const result = await ask(input,[tool]);
+    const pastedOrder = /\bpesan[ -]anter\b/i.test(message) &&
+      (message.match(/^\s*[-•]\s+\S/gm) || []).length >= 2 &&
+      !/\b(cek|periksa|cari|riwayat|sudah (?:masuk|tercatat))\b/i.test(message);
+    const result = await ask(input,pastedOrder ? [] : [tool]);
     if (!result) return reply({error:'OpenAI belum bisa menjawab. Coba lagi sebentar.'},502);
     const call = result.output?.find((item: {type:string,name:string}) => item.type==='function_call' && item.name==='cari_transaksi');
     if (!call) {
