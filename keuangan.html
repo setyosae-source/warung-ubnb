@@ -3093,6 +3093,35 @@ function openModalMutasiKas(kasId){
  document.getElementById('mutasi-tipe').value='keluar';document.getElementById('mutasi-tgl').value=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Jakarta'});
  document.getElementById('mutasi-kategori').dataset.type='';kasUmumToken=crypto.randomUUID();updateMutasiUI();document.getElementById('mutasi-kategori').value='';openModal('modal-mutasi-kas');document.getElementById('mutasi-lokasi').replaceChildren(new Option('Pilih lokasi',''));loadKasUmumLokasi();
 }
+document.getElementById('app').addEventListener('ubnb-finance-cash-draft',async ({detail:draft})=>{
+  if(!draft||!['masuk','keluar'].includes(draft.type))return;
+  if(kasUmumPending||document.getElementById('modal-mutasi-kas').classList.contains('show')){
+    openModal('modal-mutasi-kas');
+    toast('Periksa transaksi yang sedang dibuka sebelum membuka draf baru.',true);
+    return;
+  }
+  openModalMutasiKas();
+  const field=id=>document.getElementById('mutasi-'+id);
+  const normalize=value=>String(value||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  const cash=field('kas-id');
+  const requested=normalize(draft.cash);
+  const eligible=[...cash.options].filter(option=>option.value);
+  const aliases=option=>[normalize(option.textContent),normalize(kuLokasiKas[Number(option.value)])];
+  const exact=requested ? eligible.filter(option=>aliases(option).includes(requested)) : [];
+  const partial=requested && !exact.length ? eligible.filter(option=>aliases(option).some(name=>name && name.includes(requested))) : [];
+  const matched=exact.length===1 ? exact[0] : partial.length===1 ? partial[0] : null;
+  cash.value=matched?.value||'';
+  field('tipe').value=draft.type;
+  field('jumlah').value=Number.isSafeInteger(draft.amount)&&draft.amount>0 ? String(draft.amount) : '';
+  field('tgl').value=typeof draft.date==='string' ? draft.date : '';
+  field('ket').value=typeof draft.description==='string' ? draft.description.slice(0,240) : '';
+  updateMutasiUI();
+  const category=field('kategori');
+  category.value=[...category.options].some(option=>option.value===draft.category) ? draft.category : '';
+  await loadKasUmumLokasi();
+  const incomplete=[cash,category,field('jumlah'),field('tgl'),field('ket')].find(input=>!input.value);
+  incomplete?.focus();
+});
 async function simpanMutasiKas(){
  const btn=document.querySelector('#modal-mutasi-kas button[onclick="simpanMutasiKas()"]');if(btn.disabled)return;
  const v=id=>document.getElementById(id).value;
@@ -3249,7 +3278,7 @@ async function recalcAllSaldo(){
 function kuQuickCash(tipe){openModalMutasiKas();if(!kasUmumPending){document.getElementById('mutasi-tipe').value=tipe;updateMutasiUI();}document.getElementById('ku-fab-actions').hidden=true;document.getElementById('ku-fab-toggle').setAttribute('aria-expanded','false');}
 function kuToggleFab(){const el=document.getElementById('ku-fab-actions');el.hidden=!el.hidden;document.getElementById('ku-fab-toggle').setAttribute('aria-expanded',String(!el.hidden));}
 </script>
-<script src="/ubnb-assistant.js?v=8" defer></script>
+<script src="/ubnb-assistant.js?v=9" defer></script>
 </body>
 </html>
 
