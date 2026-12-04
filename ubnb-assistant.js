@@ -6,7 +6,7 @@
  const launcher = document.createElement('aside');
  launcher.className = 'ubnb-ai-launcher';
  launcher.hidden = true;
- launcher.innerHTML = '<section class="ubnb-ai-greeting" hidden aria-label="Sapaan Asisten UBNB"><p data-greeting></p><div><button type="button" data-dismiss>Tidak ada</button><button type="button" data-accept>Ya, ada</button></div></section><button type="button" class="ubnb-ai-fly" aria-label="Buka Asisten UBNB" title="Asisten UBNB">✦</button>';
+ launcher.innerHTML = '<section class="ubnb-ai-greeting" hidden aria-label="Sapaan Asisten UBNB"><p data-greeting></p><div><button type="button" data-dismiss>Tidak ada</button><button type="button" data-accept>Ya, ada</button></div></section><div class="ubnb-ai-fab-wrap"><button type="button" class="ubnb-ai-fly" aria-label="Buka Asisten UBNB" title="Ketuk untuk membuka, seret untuk memindahkan">✦</button><button type="button" class="ubnb-ai-hide" aria-label="Sembunyikan tombol Asisten UBNB">×</button></div>';
  const style = document.createElement('style');
  style.textContent = `
  .ubnb-ai-launcher{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:calc(72px + env(safe-area-inset-bottom));z-index:8400;display:grid;justify-items:end;gap:8px;font:inherit}
@@ -15,7 +15,10 @@
  .ubnb-ai-greeting p{margin:0 0 12px;line-height:1.5}
  .ubnb-ai-greeting div{display:flex;justify-content:flex-end;gap:8px}
  .ubnb-ai-launcher button,.ubnb-ai-chat header button{padding:8px 12px;border:1px solid #c6ded2;border-radius:9px;background:white;color:#0f6e56;font:inherit;cursor:pointer}
- .ubnb-ai-launcher [data-accept],.ubnb-ai-launcher .ubnb-ai-fly{background:#0f6e56;color:white}
+ .ubnb-ai-launcher [data-accept]{background:#0f6e56;color:white}
+ .ubnb-ai-fab-wrap{position:relative}
+ .ubnb-ai-launcher .ubnb-ai-fly{background:#6542bb;color:white;border-color:#6542bb;touch-action:none;cursor:grab}
+ .ubnb-ai-launcher .ubnb-ai-hide{position:absolute;right:-5px;top:-7px;display:grid;place-items:center;width:24px;height:24px;padding:0;border-radius:50%;background:#fff;color:#35235e;font-size:18px;line-height:1}
  .ubnb-ai-launcher .ubnb-ai-fly{width:44px;height:44px;padding:0;border-radius:50%;font-size:24px;box-shadow:0 4px 14px #14282033}
  .ubnb-ai-chat{position:fixed;inset:0;margin:0;width:100%;height:100dvh;max-width:none;max-height:none;box-sizing:border-box;padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));border:0;background:#fff;color:#172920}
  .ubnb-ai-chat[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:12px}
@@ -84,10 +87,11 @@
  let historyKey;
  const staffToken = () => localStorage.getItem('ubnb_secure_staff');
  let greetedToken;
+ let launcherDismissed = false;
  function syncLauncher() {
    const token = staffToken();
    const visible = Boolean(token && app.getClientRects().length);
-   launcher.hidden = !visible;
+   launcher.hidden = !visible || launcherDismissed;
    if (!visible) {
      greeting.hidden = true;
      greetedToken = undefined;
@@ -142,8 +146,51 @@
    if (typeof window.closeSidebar === 'function') window.closeSidebar();
    dialog.showModal();
  };
- trigger.onclick = openChat;
- launcher.querySelector('.ubnb-ai-fly').onclick = openChat;
+ const fly = launcher.querySelector('.ubnb-ai-fly');
+ let drag = null;
+ let position = null;
+ let suppressClick = false;
+ function moveLauncher(x,y) {
+   const left = Math.max(10,Math.min(x,document.documentElement.clientWidth-fly.offsetWidth-10));
+   const top = Math.max(10,Math.min(y,window.innerHeight-fly.offsetHeight-10));
+   position = {x:left,y:top};
+   Object.assign(launcher.style,{left:left+'px',top:top+'px',right:'auto',bottom:'auto'});
+ }
+ fly.addEventListener('pointerdown',event => {
+   if (!event.isPrimary || event.button !== 0) return;
+   suppressClick = false;
+   const rect = fly.getBoundingClientRect();
+   drag = {id:event.pointerId, x:event.clientX, y:event.clientY, left:rect.left, top:rect.top};
+   fly.setPointerCapture(event.pointerId);
+ });
+ fly.addEventListener('pointermove',event => {
+   if (!drag || drag.id !== event.pointerId) return;
+   const dx = event.clientX-drag.x;
+   const dy = event.clientY-drag.y;
+   if (!suppressClick && Math.hypot(dx,dy)<7) return;
+   suppressClick = true;
+   greeting.hidden = true;
+   moveLauncher(drag.left+dx,drag.top+dy);
+ });
+ fly.addEventListener('lostpointercapture',() => { drag = null; });
+ fly.onclick = event => {
+   if (event.detail && suppressClick) { suppressClick = false; return; }
+   openChat();
+ };
+ window.addEventListener('resize',() => {
+   if (position && !launcher.hidden) moveLauncher(position.x,position.y);
+ });
+ launcher.querySelector('.ubnb-ai-hide').onclick = () => {
+   launcherDismissed = true;
+   greeting.hidden = true;
+   launcher.hidden = true;
+ };
+ trigger.onclick = () => {
+   launcherDismissed = false;
+   syncLauncher();
+   if (position && !launcher.hidden) moveLauncher(position.x,position.y);
+   openChat();
+ };
  launcher.querySelector('[data-accept]').onclick = openChat;
  launcher.querySelector('[data-dismiss]').onclick = () => { greeting.hidden = true; };
  dialog.querySelector('header button').onclick = () => dialog.close();
