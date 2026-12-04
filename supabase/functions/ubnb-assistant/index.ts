@@ -61,7 +61,7 @@ Deno.serve(async request => {
       const response = await fetch('https://api.openai.com/v1/responses', {
         method:'POST', headers:{Authorization:'Bearer '+openai,'Content-Type':'application/json'},
         body:JSON.stringify({model:Deno.env.get('OPENAI_MODEL') || 'gpt-5-mini', store:false,
-          max_output_tokens:1000, reasoning:{effort:'minimal'}, instructions, input, tools, parallel_tool_calls:false}),
+          max_output_tokens:1000, reasoning:{effort:'minimal'}, include:['reasoning.encrypted_content'], instructions, input, tools, parallel_tool_calls:false}),
       });
       return response.ok ? await response.json() : null;
     }
@@ -100,7 +100,7 @@ Deno.serve(async request => {
       contoh:rows.slice(0,5).map(({pelanggan,supplier,...details}: Record<string,unknown>)=>details),
     };
     const followup = await ask([...input,
-      {type:'function_call',name:'cari_transaksi',call_id:call.call_id,arguments:call.arguments},
+      ...result.output,
       {type:'function_call_output',call_id:call.call_id,output:JSON.stringify(info)},
     ]).catch(()=>null);
     const narrative = answerText(followup) || (rows.length ? 'Ini transaksi yang saya temukan.' : 'Tidak ada transaksi yang cocok.');
