@@ -22,6 +22,9 @@
  .ubnb-ai-chat header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #dce9e3;padding-bottom:10px}
  .ubnb-ai-chat [role=log]{min-height:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
  .ubnb-ai-chat form{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px}
+ .ubnb-ai-chat .ubnb-ai-attachments{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+ .ubnb-ai-attachments button{font:inherit;font-size:14px;padding:6px 9px;border:1px solid #c6ded2;border-radius:8px;background:white;color:#0f6e56}
+ .ubnb-ai-attachments [role=status]{font-size:14px;overflow-wrap:anywhere}
  .ubnb-ai-chat textarea{min-width:0;box-sizing:border-box;resize:vertical;padding:10px;border:1px solid #c6ded2;border-radius:9px;font:inherit;font-size:16px}
  `;
  document.head.append(style);
@@ -30,12 +33,52 @@
  const dialog = document.createElement('dialog');
  dialog.className = 'ubnb-ai-chat';
  dialog.setAttribute('aria-labelledby','ubnb-assistant-title');
- dialog.innerHTML = '<header><strong id="ubnb-assistant-title">Asisten UBNB</strong><button type="button">Tutup</button></header><div role="log" aria-live="polite"></div><form><textarea aria-label="Pesan untuk Asisten UBNB" rows="2" required maxlength="1500" placeholder="Tulis pesan…" autofocus></textarea><button type="submit" style="background:#0f6e56;color:white;padding:10px;border:0;border-radius:8px">Kirim</button></form>';
+ dialog.innerHTML = '<header><strong id="ubnb-assistant-title">Asisten UBNB</strong><button type="button">Tutup</button></header><div role="log" aria-live="polite"></div><form><div class="ubnb-ai-attachments"><button type="button" data-attach>📎 Lampiran</button><button type="button" data-camera>📷 Kamera</button><input type="file" data-file accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" hidden><input type="file" data-capture accept="image/*" capture="environment" hidden><span role="status"></span><button type="button" data-remove hidden>Hapus lampiran</button></div><textarea aria-label="Pesan untuk Asisten UBNB" rows="2" maxlength="1500" placeholder="Tulis pesan…" autofocus></textarea><button type="submit" style="background:#0f6e56;color:white;padding:10px;border:0;border-radius:8px">Kirim</button></form>';
  document.body.append(dialog);
  const log = dialog.querySelector('[role=log]');
  const form = dialog.querySelector('form');
  const field = form.querySelector('textarea');
- const send = form.querySelector('button');
+ const send = form.querySelector('button[type=submit]');
+ const file = form.querySelector('[data-file]');
+ const camera = form.querySelector('[data-capture]');
+ const attach = form.querySelector('[data-attach]');
+ const capture = form.querySelector('[data-camera]');
+ const remove = form.querySelector('[data-remove]');
+ const fileStatus = form.querySelector('[role=status]');
+ let attachment = null;
+ function selectAttachment(value) {
+   attachment = null;
+   remove.hidden = true;
+   fileStatus.textContent = '';
+   if (!value) return;
+   const type = value.type || (/\.pdf$/i.test(value.name) ? 'application/pdf' : '');
+   if (!['image/jpeg','image/png','image/webp','application/pdf'].includes(type) || !value.size || value.size > 4194304) {
+     fileStatus.textContent = 'Pilih foto JPG, PNG, WebP, atau PDF maksimal 4 MB.';
+     return;
+   }
+   attachment = {file:value,type};
+   fileStatus.textContent = value.name;
+   remove.hidden = false;
+ }
+ attach.onclick = () => file.click();
+ capture.onclick = () => camera.click();
+ remove.onclick = () => selectAttachment(null);
+ for (const picker of [file,camera]) picker.onchange = () => {
+   if (picker.files?.length) selectAttachment(picker.files[0]);
+   picker.value = '';
+ };
+ function encodeAttachment(value, signal) {
+   return new Promise((resolve,reject) => {
+     const reader = new FileReader();
+     const abort = () => reader.abort();
+     reader.onload = () => resolve({name:value.file.name,data:reader.result});
+     reader.onerror = reader.onabort = () => reject(new Error('Lampiran gagal dibaca.'));
+     reader.onloadend = () => signal.removeEventListener('abort',abort);
+     signal.addEventListener('abort',abort,{once:true});
+     if (signal.aborted) { reject(new Error('Dibatalkan.')); return; }
+     reader.readAsDataURL(value.file.type ? value.file : value.file.slice(0,value.file.size,value.type));
+   });
+ }
  let pending;
  let history = [];
  let historyKey;
@@ -109,32 +152,37 @@
    pending = undefined;
    log.replaceChildren();
    field.value = '';
-   send.disabled = false;
+   selectAttachment(null);
+   send.disabled = attach.disabled = capture.disabled = remove.disabled = false;
  };
  form.onsubmit = async event => {
    event.preventDefault();
    const message = field.value.trim();
-   if (pending || !message) return;
+   if (pending || (!message && !attachment)) return;
    const token = staffToken();
    if (!token || await conversationKey(token) !== historyKey || token !== staffToken()) { show('Buka kembali asisten setelah masuk ke UBNB.'); return; }
    if (pending || !dialog.open) return;
    const controller = new AbortController();
    pending = controller;
-   send.disabled = true;
-   field.value = '';
-   show(message,true);
+   send.disabled = attach.disabled = capture.disabled = remove.disabled = true;
+   const selected = attachment;
+   const transcript = [message,selected ? '📎 '+selected.file.name : ''].filter(Boolean).join('\n');
+   show(transcript,true);
    const status = show('Sedang memproses…');
    try {
+     const encoded = selected ? await encodeAttachment(selected,controller.signal) : null;
      const response = await fetch('https://skltbmcrqutevmtcxqxj.supabase.co/functions/v1/ubnb-assistant',{
        method:'POST',signal:controller.signal,
        headers:{'Content-Type':'application/json','x-ubnb-staff':token},
-       body:JSON.stringify({message,history:history.slice(-10)}),
+       body:JSON.stringify({message,attachment:encoded,history:history.slice(-10)}),
      });
      const result = await response.json();
      if (controller.signal.aborted || token !== staffToken()) return;
      status.textContent = result.error || result.reply || 'Jawaban belum tersedia.';
      if (response.ok && result.reply) {
-       history.push({role:'user',content:message},{role:'assistant',content:result.reply});
+       field.value = '';
+       selectAttachment(null);
+       history.push({role:'user',content:transcript},{role:'assistant',content:result.reply});
        if (history.length > 20) history.splice(0,history.length-20);
        try { sessionStorage.setItem(historyKey,JSON.stringify(history)); } catch {}
      }
@@ -150,7 +198,7 @@
    } catch {
      if (!controller.signal.aborted) status.textContent = 'Sambungan ke asisten gagal.';
    } finally {
-     if (pending === controller) { pending = undefined; send.disabled = false; }
+     if (pending === controller) { pending = undefined; send.disabled = attach.disabled = capture.disabled = remove.disabled = false; }
    }
  };
 })();
