@@ -927,7 +927,9 @@ body.pemilik .page.active.role-pemilik-only{display:block;}
     <button type="button" class="btn" id="pos-bayar-ganti" onclick="posSetMetode(posMetode==='hutang'?'tunai':'hutang')" style="width:100%;margin-bottom:12px">Terima Pembayaran</button>
     <!-- Section Tunai -->
     <div id="pos-bayar-section-tunai" style="display:none">
-      <label style="font-size:11px;color:var(--text-muted);text-transform:uppercase;font-weight:700;display:block;margin-bottom:6px">KAS PENERIMA</label>
+      <label for="pos-bayar-channel">Metode pembayaran</label>
+      <select id="pos-bayar-channel" onchange="posPilihCaraBayar()" style="width:100%;margin:6px 0 12px"><option value="">Pilih Tunai atau Transfer</option><option value="tunai">Tunai</option><option value="transfer">Transfer</option></select>
+      <label id="pos-bayar-kas-label" for="pos-bayar-kas">Kas atau rekening penerima</label>
       <select id="pos-bayar-kas" style="width:100%;height:42px;border:2px solid var(--border);border-radius:8px;padding:0 12px;font-size:14px;font-weight:600;outline:none;font-family:inherit;background:white;margin-bottom:12px"></select>
       <label style="font-size:11px;color:var(--text-muted);text-transform:uppercase;font-weight:700;display:block;margin-bottom:6px">BAYAR (RP)</label>
       <input id="pos-bayar-input" type="number" placeholder="0" oninput="posHitungKembalian()" style="width:100%;height:46px;border:2px solid var(--border);border-radius:12px;padding:0 14px;font-size:16px;font-weight:600;outline:none;font-family:inherit"/>
@@ -3496,11 +3498,6 @@ function posOpenBayar(){
   if(btnK){btnK.disabled=false; btnK.style.opacity='1';}
   // Default = hutang (bayar nanti)
   posSetMetode('hutang');
-  // Populate kas
-  const sel=document.getElementById('pos-bayar-kas');
-  // Hanya Kas Utama (id 1) + Kas Kasir Toko PW4 (id 9)
-  const kasFilter=(typeof aKas!=='undefined'?aKas:[]).filter(k=>k.id===1||k.id===9);
-  sel.innerHTML=kasFilter.map(k=>`<option value="${k.id}" ${k.id===1?'selected':''}>${k.nama}</option>`).join('');
   openModal('pos-modal-bayar');
 }
 
@@ -3521,6 +3518,25 @@ function posComputeTotal(){
   return Math.round(Math.max(0,subtotal-diskonNominal+posOngkir));
 }
 
+const kasPenerimaanIds = {tunai:[1,9,14,19,20],transfer:[16,17,18]};
+function isiKasPenerimaan(select, metode){
+  const ids=kasPenerimaanIds[metode]||[];
+  const active=(typeof aKas==='undefined'?[]:aKas).filter(k=>ids.includes(Number(k.id))&&!String(k.keterangan||'').includes('TIDAK AKTIF'));
+  const prompt=metode==='tunai'?'Pilih kas pemegang uang':metode==='transfer'?'Pilih rekening penerima':'Pilih metode dulu';
+  select.replaceChildren(new Option(prompt,''),...active.map(k=>new Option(k.nama,k.id)));
+  select.disabled=!metode;
+}
+function posPilihCaraBayar(){
+  const metode=document.getElementById('pos-bayar-channel').value;
+  isiKasPenerimaan(document.getElementById('pos-bayar-kas'),metode);
+  document.getElementById('pos-bayar-kas-label').textContent=metode==='transfer'?'Rekening penerima':'Kas pemegang uang';
+  const amount=document.getElementById('pos-bayar-input');
+  amount.readOnly=metode==='transfer';
+  amount.value=metode==='transfer'?posComputeTotal():'';
+  document.getElementById('pos-chip-row').style.display=metode==='tunai'?'flex':'none';
+  document.getElementById('pos-bayar-diterima').checked=false;
+  posHitungKembalian();
+}
 function posSetMetode(metode){
   if(window._posSubmitting)return;
   posMetode=metode;
@@ -3534,7 +3550,10 @@ function posSetMetode(metode){
   if(tunai){
     posGenerateChips();
     posHitungKembalian();
-    document.getElementById('pos-bayar-input').focus();
+    const channel=document.getElementById('pos-bayar-channel');
+    channel.value='';
+    posPilihCaraBayar();
+    channel.focus();
   }
 }
 
@@ -3569,13 +3588,15 @@ async function posKonfirmasiBayar(){
   const total=posComputeTotal();
   let bayarVal=0;
   let kasId=null;
+  const cara=posMetode==='hutang'?'belum':document.getElementById('pos-bayar-channel').value;
 
   if(posMetode==='tunai'){
+    if(!kasPenerimaanIds[cara]){toast('Pilih Tunai atau Transfer',true);return;}
     bayarVal=parseFloat(document.getElementById('pos-bayar-input').value)||0;
     if(bayarVal<total){toast('Uang kurang!',true);return;}
     if(!document.getElementById('pos-bayar-diterima').checked){toast('Konfirmasi uang sudah diterima',true);return;}
     kasId=Number(document.getElementById('pos-bayar-kas').value);
-    if(!kasId){toast('Pilih kas penerima',true);return;}
+    if(!kasPenerimaanIds[cara].includes(kasId)){toast(cara==='transfer'?'Pilih rekening penerima':'Pilih kas pemegang uang',true);return;}
   } else {
     // hutang
     bayarVal=0;
@@ -3650,7 +3671,7 @@ async function posKonfirmasiBayar(){
       voucher_kode:posDiskon.voucher_kode||'',
       ongkir:posOngkir,
       catatan:posCatatan||null,
-      metode_bayar:posMetode==='hutang'?'belum':'tunai',
+      metode_bayar:cara,
       status_bayar:posMetode==='hutang'?'belum':'lunas',
       tgl_transaksi:tglTx,
       waktu:tglTx,
@@ -3722,7 +3743,7 @@ async function posKonfirmasiBayar(){
       bayar:bayarVal,
       kembali:Math.max(0,bayarVal-total),
       member:JSON.parse(JSON.stringify(posPel)),
-      metode:posMetode,
+      metode:posMetode==='hutang'?'hutang':cara,
       catatan:posCatatan,
       kasir:payload.kasir,
       kasNama:posMetode==='tunai'?((typeof aKas!=='undefined'?aKas:[]).find(k=>k.id===kasId)?.nama||'Kas'):''
@@ -3828,7 +3849,7 @@ function posShowStruk(trx){
   html+=`<div style="display:flex;justify-content:space-between;font-size:13px;font-weight:700;border-top:1px dashed #000;padding-top:3px;margin-top:3px">
     <span>TOTAL</span><span>Rp ${trx.total.toLocaleString('id-ID')}</span>
   </div>`;
-  if(trx.metode==='tunai'){
+  if(trx.metode!=='hutang'){
     html+=`<div style="display:flex;justify-content:space-between"><span>Bayar (${trx.kasNama})</span><span>${trx.bayar.toLocaleString('id-ID')}</span></div>
     <div style="display:flex;justify-content:space-between"><span>Kembali</span><span>${trx.kembali.toLocaleString('id-ID')}</span></div>`;
   } else {
@@ -3836,7 +3857,7 @@ function posShowStruk(trx){
   }
   html+=`<div style="text-align:center;margin-top:5px">
     <span style="display:inline-block;padding:2px 8px;border:1px solid #000;border-radius:3px;font-weight:700;font-size:10px">
-      ${trx.metode==='tunai'?'★ LUNAS':'⏳ BELUM LUNAS'}
+      ${trx.metode!=='hutang'?'★ LUNAS':'⏳ BELUM LUNAS'}
     </span>
   </div>
   <div style="text-align:center;font-size:9.5px;margin-top:6px;padding-top:5px;border-top:1px dashed #000">
