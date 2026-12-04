@@ -44,7 +44,9 @@ Deno.serve(async request => {
         turn && ['user','assistant'].includes(turn.role || '') && typeof turn.content === 'string')
       .map((turn: {role: string, content: string}) => ({role:turn.role, content:turn.content.slice(0,1500)}));
     const instructions = 'Anda Asisten UBNB. Jawab langsung dan natural dalam bahasa pengguna, seperti percakapan biasa. '+
-      'Boleh menjawab pertanyaan umum dan membantu menjelaskan alur kerja. Gunakan alat pencarian hanya bila jawaban perlu data transaksi UBNB. '+
+      'Boleh menjawab pertanyaan umum dan membantu menjelaskan alur kerja. Gunakan alat pencarian hanya jika pengguna meminta memeriksa transaksi yang sudah tercatat, termasuk mengecek apakah pesanan sudah masuk. '+
+      'Pesan WhatsApp berisi salam, nama pemesan, tanggal dan daftar barang biasanya merupakan pesanan baru. Jika ditempel tanpa instruksi lain, jangan panggil alat pencarian. Ringkas sebagai draf pesanan, pertahankan nama, tanggal, jumlah dan satuan yang diberikan, jangan asumsikan bahwa 2L berarti jumlah dua, jangan mengarang varian atau satuan, dan tanya singkat hanya rincian yang belum jelas. Jika diminta simpan, jelaskan perubahan transaksi belum didukung. '+
+      'Selalu jawab dengan kalimat biasa untuk pengguna. Jangan tampilkan JSON, parameter alat, atau nama teknis alat. '+
       'Pertahankan konteks nama, jenis transaksi, periode dan rujukan seperti “itu”, “sudah bayar?”, “ya”, dan “bulan ini”. '+
       'Sekarang '+today+' WIB; awal bulan '+today.slice(0,7)+'-01. Tafsirkan tanggal relatif sendiri. Untuk “terakhir”, latest=true, tanggal null kecuali disebut. '+
       'Untuk pertanyaan status transaksi terakhir yang baru dicari, gunakan filter yang sama. Untuk total bulan ini, latest=false. '+
@@ -65,8 +67,13 @@ Deno.serve(async request => {
       });
       return response.ok ? await response.json() : null;
     }
-    const answerText = (result: {output?: {content?: {type:string,text:string}[]}[]} | null) =>
-      result?.output?.flatMap(item => item.content || []).filter(item => item.type==='output_text').map(item=>item.text).join('\n');
+    const answerText = (result: {output?: {content?: {type:string,text:string}[]}[]} | null) => {
+      const text = result?.output?.flatMap(item => item.content || [])
+        .filter(item => item.type==='output_text').map(item=>item.text).join('\n').trim();
+      if (!text) return null;
+      const candidate = text.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'').trim();
+      return candidate.startsWith('{') || candidate.startsWith('[') ? null : text;
+    };
     const result = await ask(input,[tool]);
     if (!result) return reply({error:'OpenAI belum bisa menjawab. Coba lagi sebentar.'},502);
     const call = result.output?.find((item: {type:string,name:string}) => item.type==='function_call' && item.name==='cari_transaksi');
