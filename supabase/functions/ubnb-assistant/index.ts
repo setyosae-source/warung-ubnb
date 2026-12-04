@@ -43,35 +43,38 @@ Deno.serve(async request => {
       .filter((turn: {role?: string, content?: string}) =>
         turn && ['user','assistant'].includes(turn.role || '') && typeof turn.content === 'string')
       .map((turn: {role: string, content: string}) => ({role:turn.role, content:turn.content.slice(0,1500)}));
-    const response = await fetch('https://api.openai.com/v1/responses', {
-      method:'POST',
-      headers:{Authorization:'Bearer '+openai,'Content-Type':'application/json'},
-      body:JSON.stringify({
-        model:Deno.env.get('OPENAI_MODEL') || 'gpt-5-mini', store:false,
-        max_output_tokens:600, reasoning:{effort:'minimal'},
-        instructions:'Anda Asisten UBNB. Hanya pencarian riwayat penjualan dan pembelian yang didukung. '+
-          'Tanggal WIB hari ini: '+today+'; bulan ini dimulai '+today.slice(0,7)+'-01. '+
-          'Pahami seluruh percakapan. Pertahankan jenis transaksi, nama dan periode dari pesan sebelumnya saat pengguna melengkapi jawaban, misalnya “bulan ini” atau “ya”. '+
-          'Langsung ubah hari ini, kemarin, minggu ini, dan bulan ini menjadi rentang tanggal; jangan minta format tanggal atau konfirmasi untuk periode yang jelas. '+
-          '“Penjualan ke Angripti terakhir” adalah jual, customer Angripti, latest true, tanpa batas awal atau akhir kecuali disebutkan. Jangan tanya periode untuk permintaan terakhir. '+
-          'Untuk pencarian jual tanpa periode dan tanpa kata terakhir, gunakan bulan ini. Untuk pembelian tanpa periode, gunakan bulan ini, atau semua tanggal sampai hari ini jika meminta yang terakhir. '+
-          'Pakai kind jual untuk penjualan, beli untuk pembelian, none untuk pertanyaan yang belum jelas atau permintaan perubahan. '+
-          'Isi customer hanya untuk penjualan dan ambil namanya dari ucapan pengguna. Gunakan YYYY-MM-DD atau null. Jawab singkat dan natural. Angka dan hasil transaksi ditampilkan oleh aplikasi, jangan mengarang.',
-        input:[...history,{role:'user',content:message}],
-        text:{format:{type:'json_schema',name:'history_request',strict:true,schema:{
-          type:'object',additionalProperties:false,required:['reply','kind','from','to','customer','latest'],
-          properties:{reply:{type:'string'},kind:{type:'string',enum:['jual','beli','none']},from:{type:['string','null']},
-            to:{type:['string','null']},customer:{type:['string','null']},latest:{type:'boolean'}},
-        }}},
-      }),
-    });
-    if (!response.ok) return reply({error:response.status===429?'OpenAI membatasi permintaan atau kuota API habis.':'OpenAI belum bisa menjawab.'},502);
-    const result = await response.json();
-    const output = result.output?.flatMap((item: {content?: {type:string,text:string}[]}) => item.content || [])
-      .find((item: {type:string}) => item.type === 'output_text');
-    const answer = JSON.parse(output?.text || '{}');
-    if (typeof answer.reply !== 'string') return reply({error:'Jawaban belum tersedia.'},502);
-    if (answer.kind === 'none') return reply({reply:answer.reply});
+    const instructions = 'Anda Asisten UBNB. Jawab langsung dan natural dalam bahasa pengguna, seperti percakapan biasa. '+
+      'Boleh menjawab pertanyaan umum dan membantu menjelaskan alur kerja. Gunakan alat pencarian hanya bila jawaban perlu data transaksi UBNB. '+
+      'Pertahankan konteks nama, jenis transaksi, periode dan rujukan seperti “itu”, “sudah bayar?”, “ya”, dan “bulan ini”. '+
+      'Sekarang '+today+' WIB; awal bulan '+today.slice(0,7)+'-01. Tafsirkan tanggal relatif sendiri. Untuk “terakhir”, latest=true, tanggal null kecuali disebut. '+
+      'Untuk pertanyaan status transaksi terakhir yang baru dicari, gunakan filter yang sama. Untuk total bulan ini, latest=false. '+
+      'Untuk riwayat tanpa tanggal, gunakan bulan ini. Tanyakan hanya jika informasi yang kurang memang mengubah jawabannya. '+
+      'Alat hanya membaca transaksi; jangan mengklaim bisa mengubah data. Gunakan angka dari hasil alat, dan jangan menyebut total seluruh periode jika hasil dibatasi.';
+    const tool = {
+      type:'function', name:'cari_transaksi', description:'Cari riwayat penjualan atau pembelian UBNB sesuai hak akses akun.',
+      strict:true, parameters:{type:'object',additionalProperties:false,required:['kind','from','to','customer','latest'],
+        properties:{kind:{type:'string',enum:['jual','beli']},from:{type:['string','null']},
+          to:{type:['string','null']},customer:{type:['string','null']},latest:{type:'boolean'}}},
+    };
+    const input = [...history,{role:'user',content:message}];
+    async function ask(input: unknown[], tools: unknown[] = []) {
+      const response = await fetch('https://api.openai.com/v1/responses', {
+        method:'POST', headers:{Authorization:'Bearer '+openai,'Content-Type':'application/json'},
+        body:JSON.stringify({model:Deno.env.get('OPENAI_MODEL') || 'gpt-5-mini', store:false,
+          max_output_tokens:1000, reasoning:{effort:'minimal'}, instructions, input, tools, parallel_tool_calls:false}),
+      });
+      return response.ok ? await response.json() : null;
+    }
+    const answerText = (result: {output?: {content?: {type:string,text:string}[]}[]} | null) =>
+      result?.output?.flatMap(item => item.content || []).filter(item => item.type==='output_text').map(item=>item.text).join('\n');
+    const result = await ask(input,[tool]);
+    if (!result) return reply({error:'OpenAI belum bisa menjawab. Coba lagi sebentar.'},502);
+    const call = result.output?.find((item: {type:string,name:string}) => item.type==='function_call' && item.name==='cari_transaksi');
+    if (!call) {
+      const response = answerText(result);
+      return response ? reply({reply:response}) : reply({error:'Jawaban belum tersedia.'},502);
+    }
+    const answer = JSON.parse(call.arguments);
     if (!['jual','beli'].includes(answer.kind)) return reply({error:'Jenis transaksi belum terbaca.'},502);
     const date = /^\d{4}-\d{2}-\d{2}$/;
     const from = answer.from == null ? null : answer.from;
@@ -90,8 +93,18 @@ Deno.serve(async request => {
           p_from:from ?? (latest ? '0001-01-01' : today.slice(0,7)+'-01'),p_to:to ?? today,p_before:null,
         });
     if (!resultRows.ok) return readError(resultRows.status,subject);
-    const rows = await resultRows.json();
-    return reply({reply:answer.reply, kind:answer.kind, rows:latest ? rows.slice(0,1) : rows});
+    const found = await resultRows.json();
+    const rows = latest ? found.slice(0,1) : found;
+    const info = {jumlah:rows.length, lengkap:latest || rows.length<100,
+      total_hasil:rows.reduce((sum:number,row:{total:number})=>sum+row.total,0),
+      contoh:rows.slice(0,5).map(({pelanggan,supplier,...details}: Record<string,unknown>)=>details),
+    };
+    const followup = await ask([...input,
+      {type:'function_call',name:'cari_transaksi',call_id:call.call_id,arguments:call.arguments},
+      {type:'function_call_output',call_id:call.call_id,output:JSON.stringify(info)},
+    ]).catch(()=>null);
+    const narrative = answerText(followup) || (rows.length ? 'Ini transaksi yang saya temukan.' : 'Tidak ada transaksi yang cocok.');
+    return reply({reply:narrative,kind:answer.kind,rows});
   } catch {
     return reply({error:'Asisten belum bisa memproses permintaan.'},502);
   }
