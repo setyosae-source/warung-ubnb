@@ -248,7 +248,9 @@
            if (token !== staffToken()) { status.textContent = 'Silakan masuk kembali ke UBNB.'; return; }
            dialog.close();
            if (typeof window.closeSidebar === 'function') window.closeSidebar();
-           target.click();
+           if (menu.id === 'kas-umum' && result.financeDraft) {
+             app.dispatchEvent(new CustomEvent('ubnb-finance-cash-draft',{detail:result.financeDraft}));
+           } else target.click();
          };
          status.after(button);
          log.scrollTop = log.scrollHeight;
