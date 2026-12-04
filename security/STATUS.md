@@ -71,3 +71,14 @@ private.ubnb_assert_editor masih menerima pengurus_did yang cocok, pengecualian 
 Uji transaksi rollback sebagai anon, headers kosong dan JWT anon: public.ubnb_secure_session('staff') menghasilkan NULL. Ini membuktikan sesi staff tidak dipulihkan tanpa token pada kasus tersebut, bukan membuktikan seluruh RPC editor aman. Tidak membuat akun/grant/sesi fixture; tidak ada data finansial atau pengguna aktual diubah. Uji positif/lintas akun editor masih belum selesai, karena perlu fixture akun terisolasi yang memenuhi FK dan schema aktual. Tidak menggunakan akun nyata untuk membuat sesi uji.
 
 Perubahan persisten hanya dokumentasi. Rollback dengan revert commit. Berikutnya: petakan tabel penghubung identitas yang mungkin sudah ada, periksa schema minimal users dan trigger, siapkan fixture akun sintetis dalam transaksi rollback untuk guard editor, lalu frontend pengganti sebelum guard database. Inventaris seluruh fungsi dan tahap2–7 belum selesai. Tidak ada klaim target tuntas; tidak ada perubahan pg_net, paket atau biaya.
+
+
+# Pembaruan 4 Desember 2026
+
+Main terbaru diperiksa: 6619f57674f78d521413f70ab9d55168fecf8cbb. Advisor langsung: UBNB ERROR0 WARN546 (272 anon definer +272 authenticated definer +extension1 +password1), INFO114; panel ERROR0 WARN16 (7+8+1), INFO20. UBNB +4 warning dari 3 Desember, atribusi individual belum selesai.
+
+Tahap terbatas: persiapan dan percobaan fixture editor lintas identitas. Schema users dan trigger audit diperiksa langsung: id GENERATED ALWAYS, username unik, trigger fn_audit_log menyimpan perubahan tanpa kolom rahasia. Tidak ada webhook pada trigger users yang diperiksa. Fixture memakai ID negatif eksplisit untuk menghindari pemakaian sequence dan akun pengguna nyata.
+
+Percobaan pertama ditolak karena identity ALWAYS. Percobaan kedua menggunakan OVERRIDING SYSTEM VALUE, tetapi harness fungsi sementara gagal karena schema pg_temp tidak tersedia pada sesi tersebut. Pengujian dihentikan setelah dua kegagalan; tidak ada hasil positif/lintas akun yang dinyatakan lulus. Kedua transaksi gagal atomik. Pemeriksaan terpisah sesudah masing-masing percobaan membuktikan fixture_users=0, fixture_sessions=0, fixture_audit=0. Tidak ada akun, sesi atau audit fixture tertinggal, tidak ada transaksi finansial aktual diubah.
+
+Guard produksi dan frontend tidak diubah. Tahap1 dan penguatan identitas belum selesai. Kendala terbatas pada harness uji sementara, bukan akses database keseluruhan. Berikutnya: sediakan namespace temporary dengan CREATE TEMP TABLE sebelum membangun harness, atau gunakan harness lokal terisolasi; verifikasi semua hasil dan rollback sebelum menyiapkan perubahan guard. Jangan menganggap hasil gagal sebagai bukti keamanan. Inventaris fungsi baru, pemetaan akun-pengurus, keuangan, panel/perangkat dan regresi tetap terbuka. Rollback run ini sudah terverifikasi pada fixture; dokumentasi dapat direvert. Tidak ada perubahan perlindungan, pg_net, Auth setting atau biaya.
