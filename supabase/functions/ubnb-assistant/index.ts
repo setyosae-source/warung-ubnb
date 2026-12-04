@@ -2,6 +2,26 @@ const origins = new Set(['https://ubnb.pw', 'https://www.ubnb.pw']);
 const supabase = Deno.env.get('SUPABASE_URL')!;
 const publishable = Deno.env.get('SUPABASE_ANON_KEY')!;
 const openai = Deno.env.get('OPENAI_API_KEY');
+const financeModules: Record<string,string> = {
+  "dashboard": "Dashboard",
+  "kas": "Posisi Kas",
+  "transfer-kas": "Transfer Kas",
+  "cashflow-kas": "Cashflow Kas",
+  "rekonsiliasi": "Rekonsiliasi Kas",
+  "kas-akbar": "Kas Akbar",
+  "qardh": "Qardh Al Hasan",
+  "jurnal": "Jurnal Umum",
+  "buku-besar": "Buku Besar",
+  "coa": "Daftar Akun (COA)",
+  "pos-manual": "Pos Manual",
+  "aset": "Aset Tetap",
+  "penyusutan": "Penyusutan",
+  "laba-ditahan": "Laba Ditahan",
+  "neraca": "Neraca",
+  "labarugi": "Laba Rugi / per Usaha",
+  "deviasi": "Analisis Deviasi",
+  "kas-umum": "Transaksi Kas Umum"
+};
 const jakartaDate = () => new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Jakarta', year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date());
 
 Deno.serve(async request => {
@@ -71,7 +91,7 @@ Deno.serve(async request => {
       'Sekarang '+today+' WIB; awal bulan '+today.slice(0,7)+'-01. Tafsirkan tanggal relatif sendiri. Untuk “terakhir”, latest=true, tanggal null kecuali disebut. '+
       'Untuk pertanyaan status transaksi terakhir yang baru dicari, gunakan filter yang sama. Untuk total bulan ini, latest=false. '+
       'Untuk riwayat tanpa tanggal, gunakan bulan ini. Tanyakan hanya jika informasi yang kurang memang mengubah jawabannya. '+
-      'Alat hanya membaca transaksi; jangan mengklaim bisa mengubah data. Gunakan angka dari hasil alat. Untuk pertanyaan spesifik seperti “sudah bayar?”, sebutkan jawabannya dulu dalam satu kalimat. Aplikasi sudah menampilkan kartu transaksi; jangan salin semua kartu ke teks. Jangan menyebut total seluruh periode jika hasil dibatasi.' + (finance ? ' Pengguna sedang di Keuangan. Untuk cek saldo atau posisi kas terkini gunakan posisi_kas. Jangan gunakan data posisi kas untuk pertanyaan saldo pada tanggal lampau, jurnal, atau cashflow. Fitur ini hanya melihat posisi kas aktif.' : '');
+      'Alat hanya membaca transaksi; jangan mengklaim bisa mengubah data. Gunakan angka dari hasil alat. Untuk pertanyaan spesifik seperti “sudah bayar?”, sebutkan jawabannya dulu dalam satu kalimat. Aplikasi sudah menampilkan kartu transaksi; jangan salin semua kartu ke teks. Jangan menyebut total seluruh periode jika hasil dibatasi.' + (finance ? ' Pengguna sedang di Keuangan. Untuk cek saldo atau posisi kas terkini gunakan posisi_kas. Jangan gunakan data posisi kas untuk pertanyaan saldo pada tanggal lampau, jurnal, atau cashflow. Untuk melihat laporan, jurnal, cashflow, atau membuka form yang tersedia, gunakan buka_menu_keuangan agar pengguna bisa membuka tampilan resmi aplikasi. Asisten tidak dapat menyimpan, memposting, atau mengubah transaksi; bila diminta, arahkan ke form terkait untuk diisi dan dikonfirmasi oleh pengguna.' : '');
     const tool = {
       type:'function', name:'cari_transaksi', description:'Cari riwayat penjualan atau pembelian UBNB sesuai hak akses akun.',
       strict:true, parameters:{type:'object',additionalProperties:false,required:['kind','from','to','customer','latest'],
@@ -81,6 +101,12 @@ Deno.serve(async request => {
     const cashTool = {
       type:'function',name:'posisi_kas',description:'Tampilkan saldo sistem terkini untuk kas aktif di Keuangan. Isi nama kas atau null untuk semua.',
       strict:true,parameters:{type:'object',additionalProperties:false,required:['cash'],properties:{cash:{type:['string','null']}}},
+    };
+    const financeMenuTool = {
+      type:'function',name:'buka_menu_keuangan',
+      description:'Tawarkan tombol menuju layar atau form Keuangan. Pilihan: '+Object.entries(financeModules).map(([id,label])=>id+' = '+label).join('; '),
+      strict:true,parameters:{type:'object',additionalProperties:false,required:['menu'],
+        properties:{menu:{type:'string',enum:Object.keys(financeModules)}}},
     };
     const input = [...history,{role:'user',content:parts}];
     async function ask(input: unknown[], tools: unknown[] = []) {
@@ -101,14 +127,23 @@ Deno.serve(async request => {
     const pastedOrder = /\bpesan[ -]anter\b/i.test(message) &&
       (message.match(/^\s*[-•]\s+\S/gm) || []).length >= 2 &&
       !/\b(cek|periksa|cari|riwayat|sudah (?:masuk|tercatat))\b/i.test(message);
-    const result = await ask(input,finance ? [cashTool] : pastedOrder ? [] : [tool]);
+    const result = await ask(input,finance ? [cashTool,financeMenuTool] : pastedOrder ? [] : [tool]);
     if (!result) return reply({error:'OpenAI belum bisa menjawab. Coba lagi sebentar.'},502);
-    const call = result.output?.find((item: {type:string,name:string}) => item.type==='function_call' && item.name===(finance ? 'posisi_kas' : 'cari_transaksi'));
+    const call = result.output?.find((item: {type:string,name:string}) => item.type==='function_call' && (finance ? ['posisi_kas','buka_menu_keuangan'].includes(item.name) : item.name==='cari_transaksi'));
     if (!call) {
       const response = answerText(result);
       return response ? reply({reply:response}) : reply({error:'Jawaban belum tersedia.'},502);
     }
     const answer = JSON.parse(call.arguments);
+    if (finance && call.name === 'buka_menu_keuangan') {
+      if (typeof answer.menu !== 'string' || !Object.hasOwn(financeModules,answer.menu))
+        return reply({error:'Menu Keuangan tidak ditemukan.'},400);
+      const access = await rpc('ubnb_finance_recon_allowed',{});
+      if (!access.ok) return readError(access.status,'Keuangan');
+      if (await access.json() !== true) return reply({error:'Akun ini tidak memiliki izin menggunakan Asisten Keuangan untuk membuka menu.'},403);
+      const label = financeModules[answer.menu];
+      return reply({reply:'Buka '+label+' dari tombol berikut.',financeMenu:{id:answer.menu,label}});
+    }
     if (finance) {
       const cash = typeof answer.cash === 'string' ? answer.cash.trim().slice(0,120) : null;
       const response = await rpc('ubnb_assistant_cash_positions',{p_cash:cash});
