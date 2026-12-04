@@ -1,6 +1,7 @@
 (() => {
  const trigger = document.querySelector('[data-ubnb-assistant]');
  if (!trigger) return;
+ const area = trigger.dataset.ubnbAssistant === 'keuangan' ? 'keuangan' : 'warung';
  const app = document.getElementById('app');
  if (!app) return;
  const launcher = document.createElement('aside');
@@ -115,7 +116,7 @@
  async function conversationKey(token) {
    if (!token) return null;
    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token)));
-   return 'ubnb-assistant-history:'+Array.from(digest,byte=>byte.toString(16).padStart(2,'0')).join('');
+   return 'ubnb-assistant-history:'+(area === 'keuangan' ? 'keuangan:' : '')+Array.from(digest,byte=>byte.toString(16).padStart(2,'0')).join('');
  }
  const fmt = new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0});
  const date = new Intl.DateTimeFormat('id-ID',{dateStyle:'medium',timeZone:'Asia/Jakarta'});
@@ -221,7 +222,7 @@
      const response = await fetch('https://skltbmcrqutevmtcxqxj.supabase.co/functions/v1/ubnb-assistant',{
        method:'POST',signal:controller.signal,
        headers:{'Content-Type':'application/json','x-ubnb-staff':token},
-       body:JSON.stringify({message,attachment:encoded,history:history.slice(-10)}),
+       body:JSON.stringify({area,message,attachment:encoded,history:history.slice(-10)}),
      });
      const result = await response.json();
      if (controller.signal.aborted || token !== staffToken()) return;
