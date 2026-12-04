@@ -234,6 +234,26 @@
        if (history.length > 20) history.splice(0,history.length-20);
        try { sessionStorage.setItem(historyKey,JSON.stringify(history)); } catch {}
      }
+     if (response.ok && area === 'keuangan' && result.financeMenu) {
+       const menu = result.financeMenu;
+       const target = typeof menu.id === 'string' && /^[a-z-]+$/.test(menu.id)
+         ? (menu.id === 'kas-umum' ? app.querySelector('[onclick="openModalMutasiKas()"]')
+           : app.querySelector('button.nav-item[data-page="'+menu.id+'"]')) : null;
+       if (target && typeof menu.label === 'string') {
+         const button = document.createElement('button');
+         button.type = 'button';
+         button.textContent = 'Buka '+menu.label;
+         button.style.cssText = 'cursor:pointer;padding:9px 12px;color:white;background:#0f6e56;border:0;border-radius:8px;font:inherit';
+         button.onclick = () => {
+           if (token !== staffToken()) { status.textContent = 'Silakan masuk kembali ke UBNB.'; return; }
+           dialog.close();
+           if (typeof window.closeSidebar === 'function') window.closeSidebar();
+           target.click();
+         };
+         status.after(button);
+         log.scrollTop = log.scrollHeight;
+       }
+     }
      if (response.ok && Array.isArray(result.rows)) {
        if (!result.rows.length) show(result.kind === 'jual' ? 'Tidak ada penjualan yang cocok.' : 'Tidak ada pembelian pada periode itu.');
        for (const row of result.rows) {
