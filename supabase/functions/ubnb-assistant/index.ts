@@ -91,7 +91,7 @@ Deno.serve(async request => {
       'Sekarang '+today+' WIB; awal bulan '+today.slice(0,7)+'-01. Tafsirkan tanggal relatif sendiri. Untuk “terakhir”, latest=true, tanggal null kecuali disebut. '+
       'Untuk pertanyaan status transaksi terakhir yang baru dicari, gunakan filter yang sama. Untuk total bulan ini, latest=false. '+
       'Untuk riwayat tanpa tanggal, gunakan bulan ini. Tanyakan hanya jika informasi yang kurang memang mengubah jawabannya. '+
-      'Alat hanya membaca transaksi; jangan mengklaim bisa mengubah data. Gunakan angka dari hasil alat. Untuk pertanyaan spesifik seperti “sudah bayar?”, sebutkan jawabannya dulu dalam satu kalimat. Aplikasi sudah menampilkan kartu transaksi; jangan salin semua kartu ke teks. Jangan menyebut total seluruh periode jika hasil dibatasi.' + (finance ? ' Pengguna sedang di Keuangan. Untuk cek saldo atau posisi kas terkini gunakan posisi_kas. Jangan gunakan data posisi kas untuk pertanyaan saldo pada tanggal lampau, jurnal, atau cashflow. Untuk melihat laporan, jurnal, cashflow, atau membuka form yang tersedia, gunakan buka_menu_keuangan agar pengguna bisa membuka tampilan resmi aplikasi. Asisten tidak dapat menyimpan, memposting, atau mengubah transaksi; bila diminta, arahkan ke form terkait untuk diisi dan dikonfirmasi oleh pengguna.' : '');
+      'Alat hanya membaca transaksi; jangan mengklaim bisa mengubah data. Gunakan angka dari hasil alat. Untuk pertanyaan spesifik seperti “sudah bayar?”, sebutkan jawabannya dulu dalam satu kalimat. Aplikasi sudah menampilkan kartu transaksi; jangan salin semua kartu ke teks. Jangan menyebut total seluruh periode jika hasil dibatasi.' + (finance ? ' Pengguna sedang di Keuangan. Untuk cek saldo atau posisi kas terkini gunakan posisi_kas. Jangan gunakan data posisi kas untuk pertanyaan saldo pada tanggal lampau, jurnal, atau cashflow. Untuk melihat laporan, jurnal, cashflow, atau membuka form yang tersedia, gunakan buka_menu_keuangan agar pengguna bisa membuka tampilan resmi aplikasi. Untuk permintaan catat pemasukan atau pengeluaran kas umum, gunakan alat draf_kas_umum. Ambil informasi yang memang diberikan dan isi null bagi yang belum diketahui. Konversi ribu/juta ke rupiah. Jangan asumsikan jenis penerimaan, kategori, rekening, atau tanggal. Tafsirkan hari ini dan kemarin dalam WIB. Jangan gunakan alat ini untuk transfer, penjualan, atau transaksi unit yang punya alur sendiri. Pengguna akan meninjau dan menekan POST pada form resmi.' : '');
     const tool = {
       type:'function', name:'cari_transaksi', description:'Cari riwayat penjualan atau pembelian UBNB sesuai hak akses akun.',
       strict:true, parameters:{type:'object',additionalProperties:false,required:['kind','from','to','customer','latest'],
@@ -107,6 +107,12 @@ Deno.serve(async request => {
       description:'Tawarkan tombol menuju layar atau form Keuangan. Pilihan: '+Object.entries(financeModules).map(([id,label])=>id+' = '+label).join('; '),
       strict:true,parameters:{type:'object',additionalProperties:false,required:['menu'],
         properties:{menu:{type:'string',enum:Object.keys(financeModules)}}},
+    };
+    const cashDraftTool = {
+      type:'function',name:'draf_kas_umum',description:'Siapkan form Transaksi Kas Umum tanpa menyimpan. Kategori boleh null atau salah satu kode berikut bila jelas: 4-401 Pendapatan Lain-lain, 6-110 Musyawarah, 6-106 MPPS, 6-101 Operasional Warung, 6-103 Angkut dan Transportasi, 6-104 Perlengkapan, 6-108 Tali Asih dan Sosial, 6-111 Operasional Laundry, 6-112 Biaya Lain-lain, 6-113 Admin Bank. Untuk pemasukan kode biaya hanya bila disebut penggantian biaya.',
+      strict:true,parameters:{type:'object',additionalProperties:false,required:['type','amount','date','cash','description','category'],
+        properties:{type:{type:'string',enum:['masuk','keluar']},amount:{type:['number','null']},date:{type:['string','null']},
+          cash:{type:['string','null']},description:{type:['string','null']},category:{type:['string','null']}}},
     };
     const input = [...history,{role:'user',content:parts}];
     async function ask(input: unknown[], tools: unknown[] = []) {
@@ -127,20 +133,32 @@ Deno.serve(async request => {
     const pastedOrder = /\bpesan[ -]anter\b/i.test(message) &&
       (message.match(/^\s*[-•]\s+\S/gm) || []).length >= 2 &&
       !/\b(cek|periksa|cari|riwayat|sudah (?:masuk|tercatat))\b/i.test(message);
-    const result = await ask(input,finance ? [cashTool,financeMenuTool] : pastedOrder ? [] : [tool]);
+    const result = await ask(input,finance ? [cashTool,financeMenuTool,cashDraftTool] : pastedOrder ? [] : [tool]);
     if (!result) return reply({error:'OpenAI belum bisa menjawab. Coba lagi sebentar.'},502);
-    const call = result.output?.find((item: {type:string,name:string}) => item.type==='function_call' && (finance ? ['posisi_kas','buka_menu_keuangan'].includes(item.name) : item.name==='cari_transaksi'));
+    const call = result.output?.find((item: {type:string,name:string}) => item.type==='function_call' && (finance ? ['posisi_kas','buka_menu_keuangan','draf_kas_umum'].includes(item.name) : item.name==='cari_transaksi'));
     if (!call) {
       const response = answerText(result);
       return response ? reply({reply:response}) : reply({error:'Jawaban belum tersedia.'},502);
     }
     const answer = JSON.parse(call.arguments);
-    if (finance && call.name === 'buka_menu_keuangan') {
-      if (typeof answer.menu !== 'string' || !Object.hasOwn(financeModules,answer.menu))
-        return reply({error:'Menu Keuangan tidak ditemukan.'},400);
+    if (finance && (call.name === 'buka_menu_keuangan' || call.name === 'draf_kas_umum')) {
       const access = await rpc('ubnb_finance_recon_allowed',{});
       if (!access.ok) return readError(access.status,'Keuangan');
       if (await access.json() !== true) return reply({error:'Akun ini tidak memiliki izin menggunakan Asisten Keuangan untuk membuka menu.'},403);
+      if (call.name === 'draf_kas_umum') {
+        const clean = (value:unknown,max:number) => typeof value==='string' ? value.trim().slice(0,max) || null : null;
+        const draft = {
+          type: answer.type === 'masuk' || answer.type === 'keluar' ? answer.type : null,
+          amount: Number.isSafeInteger(answer.amount) && answer.amount > 0 ? answer.amount : null,
+          date: typeof answer.date==='string' && /^\d{4}-\d{2}-\d{2}$/.test(answer.date) ? answer.date : null,
+          cash:clean(answer.cash,120), description:clean(answer.description,240), category:clean(answer.category,10),
+        };
+        if (!draft.type) return reply({reply:'Ini pemasukan atau pengeluaran kas?'});
+        return reply({reply:'Draf siap diperiksa. Buka form untuk melengkapi rincian dan menekan POST jika sudah sesuai.',financeMenu:{id:'kas-umum',label:'Draf Transaksi Kas Umum'},financeDraft:draft});
+      }
+      if (typeof answer.menu !== 'string' || !Object.hasOwn(financeModules,answer.menu))
+        return reply({error:'Menu Keuangan tidak ditemukan.'},400);
+
       const label = financeModules[answer.menu];
       return reply({reply:'Buka '+label+' dari tombol berikut.',financeMenu:{id:answer.menu,label}});
     }
