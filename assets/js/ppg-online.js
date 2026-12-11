@@ -1364,6 +1364,7 @@
     $("followupTasks").replaceChildren();
   };
   async function logoutAccount() {
+    window.UBAIDPPGShared?.close(); $("ppgSharedHost")?.remove();
     const old = accountToken,
       familyToken = token;
     ++identityGeneration;
@@ -1544,10 +1545,19 @@
     }
   };
 
-  const workspacePage = "/ppg-online-workspace.html?v=20";
+  const workspacePage = "/ppg-online-workspace.html?v=21";
   const requestedView = new URLSearchParams(location.search).get("view");
   let entryToken = "";
   UBNBModuleAccess.configure(SURL, SKEY);
+  function installSharedPPG() {
+    const target = $("teacher");
+    if (!target || !identity?.staff) return;
+    let host = $("ppgSharedHost");
+    if (!host) { host=document.createElement("div");host.id="ppgSharedHost";target.before(host); }
+    if (window.UBAIDPPGShared) return window.UBAIDPPGShared.install(host);
+    if (document.getElementById("ubaidPPGScript")) return;
+    const tag=document.createElement("script");tag.id="ubaidPPGScript";tag.src="/assets/js/ubaid-ppg-shared.js?v=1";tag.onload=()=>window.UBAIDPPGShared?.install(host);document.head.append(tag);
+  }
   async function applyOnlineEntry(result) {
     const n = ++identityGeneration;
     entryToken = result.entry_token;
@@ -1575,6 +1585,7 @@
     $("chatApp").hidden = !chatToken;
     $("chatPanel").classList.toggle("chat-ready", !!chatToken);
     $("onlineEntryStatus").textContent = "";
+    installSharedPPG();
     if (result.grant_token)
       sessionStorage.setItem(
         "dk_attendance_unlock_grant_" + UBNBModuleAccess.identity.did,
