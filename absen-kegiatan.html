@@ -106,7 +106,7 @@ button,input,textarea{font:inherit}
 }
 </style>
 <script src="https://ubnb.pw/ubnb-security.js?v=20261211-3"></script>
-<style>#btnFaceOnline[hidden],#faceOnlineHint[hidden]{display:none!important}</style></head>
+<style>#btnFaceOnline[hidden],#faceOnlineHint[hidden],#manualAttendance[hidden],#faceMode[hidden],#faceScanRetry[hidden]{display:none!important}</style></head>
 <body>
 <div class="shell">
   <header class="hero"><h1>Absen Kegiatan</h1></header>
@@ -120,7 +120,9 @@ button,input,textarea{font:inherit}
 
     <div id="closedBox" class="closed"></div>
 
-    <section id="attendanceArea"><div id="faceOnlineHint" hidden style="padding:12px;margin:0 0 12px;background:#edf7ef;border:1px solid #b8dec3;border-radius:10px;color:#155b36;font-size:14px"><b>Biometrik Wajah tersedia</b><br>Pilih ID atau nama, lalu pilih hadir dengan biometrik wajah.</div>
+    <section id="attendanceArea">
+      <div id="faceOnlineHint" hidden style="margin:0 0 12px"><div style="background:#edf7ef;border:1px solid #b8dec3;border-radius:14px;padding:14px;color:#155b36;text-align:center"><b>Absen dengan Biometrik Wajah</b><p style="font-size:13px;margin:8px 0">Tatap kamera depan. Identifikasi tidak langsung mencatat kehadiran; pilih status setelah dikenali.</p><div style="position:relative;width:100%;max-width:340px;margin:10px auto;border-radius:16px;background:#17352c;overflow:hidden;aspect-ratio:4/3"><video id="faceScanVideo" autoplay muted playsinline style="width:100%;height:100%;object-fit:cover;transform:scaleX(-1)"></video><div style="position:absolute;inset:12% 25%;border:2px dashed white;border-radius:48%;pointer-events:none"></div></div><p id="faceScanStatus" role="status" aria-live="polite" style="font-weight:700;min-height:24px">Menyiapkan kamera…</p><button id="faceScanRetry" type="button" class="findid" hidden>Mulai / ulangi scan wajah</button><button id="manualMode" type="button" class="findid">Mode pilih nama / kode absen</button></div></div>
+      <div id="manualAttendance"><button id="faceMode" class="findid" hidden type="button">Gunakan scan wajah</button>
       <div class="prompt">
         <div class="prompt-title">Masukkan ID Absen</div>
         <div class="prompt-sub">4 digit · otomatis diproses setelah digit terakhir</div>
@@ -156,7 +158,7 @@ button,input,textarea{font:inherit}
         </div>
       </div>
 
-      <div id="statusBox" class="status"></div>
+      </div><div id="statusBox" class="status"></div>
     </section>
 
     <div id="actionModal" class="action-modal" aria-hidden="true">
@@ -308,14 +310,14 @@ function clearCode(){
   renderCode();
 }
 function tapDigit(d){
-  if(busy||code.length>=4)return;
+  if(busy||faceModeActive||code.length>=4)return;
   code+=String(d);
   renderCode();
   clearStatus();
   if(code.length===4)lookupCode();
 }
 function backspace(){
-  if(busy||!code.length)return;
+  if(busy||faceModeActive||!code.length)return;
   code=code.slice(0,-1);
   renderCode();
   clearStatus();
@@ -333,14 +335,14 @@ function closeActionModal(){
   el.reason.value='';
   faceOnlineButton.hidden=true;
 }
-const faceOnlineButton=document.getElementById('btnFaceOnline');let faceOnlineAvailable=false;
+const faceOnlineButton=document.getElementById('btnFaceOnline');let faceOnlineAvailable=false,scanFirst=false;
 async function faceEventCall(action,data={}){const r=await window.UBNBSecurity.eventFaceRequest({action,token,data});const j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||'Biometrik wajah belum tersedia');return j}
-async function checkFacePerson(row){faceOnlineButton.hidden=true;if(!faceOnlineAvailable)return;try{const d=await faceEventCall('event_person_status',{code:String(row.absen_code||code)});if(selected===row&&el.actionModal.classList.contains('show')&&!el.reasonPanel.classList.contains('show'))faceOnlineButton.hidden=!d.available}catch{}}
+async function checkFacePerson(row){faceOnlineButton.hidden=true;if(!faceOnlineAvailable||scanFirst)return;try{const d=await faceEventCall('event_person_status',{code:String(row.absen_code||code)});if(selected===row&&el.actionModal.classList.contains('show')&&!el.reasonPanel.classList.contains('show'))faceOnlineButton.hidden=!d.available}catch{}}
 faceOnlineButton.onclick=async()=>{const row=selected;if(!row||faceOnlineButton.disabled)return;setBusy(true);try{const result=await faceEventCall('event_invite',{code:String(row.absen_code||code),confirm:'official'});if(!result.available||! /^[a-f0-9]{64}$/.test(result.test_token||''))throw Error('Biometrik wajah belum tersedia untuk peserta ini');location.assign('/ubaid-face-attendance.html?from=event#online='+result.test_token)}catch(e){document.getElementById('actionStatus').textContent=e.message;setBusy(false)}};
 function openAction(row){
   selected=row;faceOnlineButton.disabled=false;checkFacePerson(row);
   el.actionName.textContent=row.nama||'-';
-  el.actionId.textContent='ID '+(row.absen_code||code||'—');
+  el.actionId.textContent=row.biometric?'Biometrik wajah · '+(row.kelompok||''):('ID '+(row.absen_code||code||'—'));
   el.reasonPanel.classList.remove('show');
   el.actionButtons.style.display='grid';
   el.reason.value='';
@@ -472,7 +474,7 @@ async function submitStatus(status,reason=''){
 
     clearTimeout(resetTimer);
     resetTimer=setTimeout(clearStatus,2200);
-    if(status==='izin'||status==='sakit')await notifyKI(notifyName,status,reason);
+    if(faceModeActive){faceScanStatus.textContent=msg;faceScanRetry.hidden=false;}if(status==='izin'||status==='sakit')await notifyKI(notifyName,status,reason);
   }catch(e){
     setStatus(e?.message||String(e),'err');
     setBusy(false);
@@ -522,6 +524,20 @@ async function searchNames(){
     el.searchResults.innerHTML='<div class="empty">'+esc(e?.message||String(e))+'</div>';
   }
 }
+const faceVideo=document.getElementById('faceScanVideo'),faceScanStatus=document.getElementById('faceScanStatus'),faceScanRetry=document.getElementById('faceScanRetry'),facePanel=document.getElementById('faceOnlineHint'),manualPanel=document.getElementById('manualAttendance'),faceModeButton=document.getElementById('faceMode');
+let faceModeActive=false,faceScanRun=0,faceStream=null,faceModels=null,faceAudio=null;
+function faceUnlock(){try{const C=window.AudioContext||window.webkitAudioContext;if(C){faceAudio??=new C();faceAudio.resume().catch(()=>{})}}catch{}}
+function faceTone(ok){try{if(!faceAudio||faceAudio.state!=='running')return;const t=faceAudio.currentTime;[...(ok?[880,1320]:[520,360])].forEach((f,i)=>{const o=faceAudio.createOscillator(),g=faceAudio.createGain();o.frequency.value=f;g.gain.setValueAtTime(.5,t+i*.14);g.gain.exponentialRampToValueAtTime(.01,t+i*.14+.16);o.connect(g);g.connect(faceAudio.destination);o.start(t+i*.14);o.stop(t+i*.14+.18)})}catch{}}
+document.addEventListener('pointerdown',faceUnlock,{once:true});
+function stopFaceScan(){faceScanRun++;if(faceStream)faceStream.getTracks().forEach(t=>t.stop());faceStream=null;faceVideo.srcObject=null;}
+async function prepFaceModels(){if(!faceModels){faceModels=(async()=>{if(!window.faceapi)await new Promise((resolve,reject)=>{const tag=document.createElement('script');tag.src='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';tag.onload=resolve;tag.onerror=reject;document.head.append(tag)});const w='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';await Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(w),faceapi.nets.faceLandmark68TinyNet.loadFromUri(w),faceapi.nets.faceRecognitionNet.loadFromUri(w)])})().catch(e=>{faceModels=null;throw e})}return faceModels}
+function encodeFace(v){const bytes=new Uint8Array(512),view=new DataView(bytes.buffer);v.forEach((x,i)=>view.setFloat32(i*4,x,true));return btoa(String.fromCharCode(...bytes))}
+function useManualMode(){stopFaceScan();faceModeActive=false;facePanel.hidden=true;manualPanel.hidden=false;faceModeButton.hidden=!scanFirst;clearCode();clearStatus()}
+function useFaceMode(){if(!scanFirst)return;faceModeActive=true;manualPanel.hidden=true;facePanel.hidden=false;closeSearchPanel();clearCode();clearStatus();startFaceScan()}
+async function startFaceScan(){stopFaceScan();const id=faceScanRun;faceScanRetry.hidden=true;faceScanStatus.textContent='Menyiapkan kamera depan…';try{if(!navigator.mediaDevices?.getUserMedia)throw Error('Kamera tidak tersedia.');const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'user'},width:{ideal:1280},height:{ideal:720}},audio:false});if(id!==faceScanRun){stream.getTracks().forEach(t=>t.stop());return}if(stream.getVideoTracks().some(t=>t.getSettings?.().facingMode==='environment')){stream.getTracks().forEach(t=>t.stop());throw Error('Kamera depan tidak tersedia.')}faceStream=stream;faceVideo.srcObject=stream;await faceVideo.play();faceScanStatus.textContent='Menyiapkan model AI…';await prepFaceModels();if(id!==faceScanRun)return;faceScanStatus.textContent='Arahkan wajah ke kamera';runFaceScan(id,0,0)}catch(e){if(id!==faceScanRun)return;stopFaceScan();faceScanStatus.textContent='Kamera atau model AI belum siap. Coba ulangi atau pilih nama/kode.';faceScanRetry.hidden=false}}
+async function runFaceScan(id,misses,tries){if(id!==faceScanRun||!faceStream)return;let delay=60;try{const sz=tries?320+(tries%2===0?96:0):misses%4===3?320:224;const faces=await faceapi.detectAllFaces(faceVideo,new faceapi.TinyFaceDetectorOptions({inputSize:sz,scoreThreshold:.5})).withFaceLandmarks(true).withFaceDescriptors();if(id!==faceScanRun)return;if(faces.length!==1||faces[0].detection.box.width<80){misses++;faceScanStatus.textContent=faces.length>1?'Satu wajah saja':faces.length===1?'Dekatkan wajah':'Arahkan wajah ke kamera';return}misses=0;faceScanStatus.textContent='Mencocokkan biometrik…';const j=await faceEventCall('event_scan',{descriptors:encodeFace(faces[0].descriptor)});if(id!==faceScanRun)return;if(j.match&&j.person?.hadir_id){stopFaceScan();faceScanStatus.textContent='Biometrik dikenali. Pilih status kehadiran.';faceTone(true);openAction({...j.person,biometric:true});return}tries++;if(!j.available||j.empty||tries>=4){stopFaceScan();faceScanStatus.textContent=j.empty?'Belum ada biometrik peserta terdaftar.':!j.available?'Scan wajah belum aktif untuk acara ini.':'Biometrik belum cocok. Ulangi atau pilih nama/kode.';faceScanRetry.hidden=false;faceTone(false);return}faceScanStatus.textContent='Belum cocok, tatap kamera kembali…';delay=1300}catch(e){if(id===faceScanRun){stopFaceScan();faceScanStatus.textContent='Scan belum berhasil. Ulangi atau pilih nama/kode.';faceScanRetry.hidden=false;faceTone(false)}}finally{if(id===faceScanRun&&faceStream)setTimeout(()=>runFaceScan(id,misses,tries),delay)}}
+document.getElementById('manualMode').onclick=useManualMode;faceModeButton.onclick=useFaceMode;faceScanRetry.onclick=()=>{faceUnlock();startFaceScan()};window.addEventListener('pagehide',stopFaceScan);
+
 async function load(){
   if(!token){
     el.title.textContent='Link absen tidak valid';
@@ -540,7 +556,7 @@ async function load(){
     hadirCount=daftar.filter(x=>x.status_hadir==='hadir').length;
     renderEvent();
     renderCode();
-    try{const f=await faceEventCall('event_status');faceOnlineAvailable=!!(f.available&&f.online);document.getElementById('faceOnlineHint').hidden=!faceOnlineAvailable}catch{}
+    try{const f=await faceEventCall('event_status');faceOnlineAvailable=!!(f.available&&f.online);scanFirst=faceOnlineAvailable&&f.scan_first===true;if(scanFirst)useFaceMode();}catch{}
   }catch(e){
     el.title.textContent='Absen tidak tersedia';
     el.meta.textContent=e?.message||String(e);
@@ -554,7 +570,7 @@ el.clear.onclick=clearCode;
 el.back.onclick=backspace;
 
 document.addEventListener('keydown',e=>{
-  if(el.searchPanel.classList.contains('show')||el.actionModal.classList.contains('show'))return;
+  if(faceModeActive||el.searchPanel.classList.contains('show')||el.actionModal.classList.contains('show'))return;
   if(/^[0-9]$/.test(e.key))tapDigit(e.key);
   else if(e.key==='Backspace')backspace();
   else if(e.key==='Escape')clearCode();
@@ -583,7 +599,7 @@ el.sendReason.textContent='Simpan & Buka WA KI';
 el.sendReason.onclick=()=>submitStatus(pendingReasonStatus,el.reason.value);
 el.closeAction.onclick=()=>{
   if(busy)return;
-  closeActionModal();
+  closeActionModal();if(faceModeActive){faceScanStatus.textContent='Silakan ulangi scan wajah.';faceScanRetry.hidden=false;}
   selected=null;
   clearCode();
   clearStatus();
