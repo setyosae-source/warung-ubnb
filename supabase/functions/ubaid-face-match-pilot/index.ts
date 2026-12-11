@@ -15,8 +15,8 @@ Deno.serve(async(req)=>{
   const action=body.action,token=body.token,d=body.data;let data:Record<string,string>={};let probes:number[][]|undefined;
   if(action==='online_invite')data={did:String(d.did||'').slice(0,128)};
   if(action==='terminal_match'||action==='online_match'){
-   if(typeof d.descriptors!=='string'||d.descriptors.length!==1368)return response(400,{ok:false,error:'Sampel tidak valid'});
-   probes=vectors(d.descriptors,2);if(distance(probes[0],probes[1])>.55)return response(400,{ok:false,error:'Sampel tidak konsisten'});
+   if(typeof d.descriptors!=='string'||![684,1368].includes(d.descriptors.length))return response(400,{ok:false,error:'Sampel tidak valid'});
+   probes=vectors(d.descriptors,d.descriptors.length===684?1:2);if(probes.length===2&&distance(probes[0],probes[1])>.55)return response(400,{ok:false,error:'Sampel tidak konsisten'});
    if(action==='terminal_match')data={event_id:String(d.event_id||'').slice(0,18)};
   }
   const url=Deno.env.get('SUPABASE_URL'),key=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
