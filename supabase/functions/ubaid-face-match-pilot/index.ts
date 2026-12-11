@@ -1,7 +1,7 @@
 const origin='https://ubnb.pw';
 const headers={'Content-Type':'application/json','Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'content-type','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store','Vary':'Origin'};
 const response=(status:number,payload:unknown)=>new Response(JSON.stringify(payload),{status,headers});
-const actions=new Set(['events','online_events','online_invite','online_invite_official','online_open','online_match','terminal_match']);
+const actions=new Set(['events','online_events','online_invite','online_invite_official','online_open','online_match','terminal_match','event_status','event_person_status','event_invite','event_terminal']);
 function vectors(base64:string,count:number){const bytes=Uint8Array.from(atob(base64.replace(/\s/g,'')),c=>c.charCodeAt(0));if(bytes.length!==count*512)throw Error('Dimensi sampel tidak valid');const view=new DataView(bytes.buffer);return Array.from({length:count},(_,j)=>{const v=Array.from({length:128},(_,i)=>view.getFloat32((j*128+i)*4,true));if(v.some(n=>!Number.isFinite(n)||Math.abs(n)>5)||v.reduce((n,x)=>n+x*x,0)<.01)throw Error('Sampel tidak valid');return v})}
 function distance(a:number[],b:number[]){return Math.sqrt(a.reduce((s,x,i)=>s+(x-b[i])**2,0))}
 Deno.serve(async(req)=>{
@@ -21,6 +21,7 @@ Deno.serve(async(req)=>{
   }
   const url=Deno.env.get('SUPABASE_URL'),key=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
   if(!url||!key)return response(503,{ok:false,error:'Layanan belum tersedia'});
+  if(action.startsWith('event_')){const ed={code:String(d.code||'').slice(0,4),confirm:String(d.confirm||'').slice(0,16),operator:typeof d.operator==='string'?d.operator.slice(0,512):'',selected:typeof d.selected==='string'?d.selected.slice(0,64):'',entry:typeof d.entry==='string'?d.entry.slice(0,64):''};const rr=await fetch(url+'/rest/v1/rpc/ubaid_face_event_entry_service',{method:'POST',headers:{Authorization:'Bearer '+key,apikey:key,'Content-Type':'application/json'},body:JSON.stringify({p_action:action,p_token:token,p_data:ed})});const result=await rr.json();if(!rr.ok)return response(400,{ok:false,error:result.code==='P0001'?String(result.message).slice(0,160):'Permintaan tidak berhasil'});return response(result.ok?200:403,result)}
   const r=await fetch(url+'/rest/v1/rpc/ubaid_face_match_pilot_service',{method:'POST',headers:{Authorization:'Bearer '+key,apikey:key,'Content-Type':'application/json'},body:JSON.stringify({p_action:action,p_token:token,p_data:data})});
   const j=await r.json();if(!r.ok)return response(400,{ok:false,error:j.code==='P0001'?String(j.message).slice(0,160):'Permintaan tidak berhasil'});
   if(!probes)return response(200,j);
