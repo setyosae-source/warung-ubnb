@@ -20,7 +20,7 @@
     document.getElementById("app").style.display = "none";
     menu.querySelector("[data-name]").textContent =
       access.identity?.name || CU?.nama || "";
-    message("");
+    message(faceStatusUnavailable?"Pemeriksaan status wajah belum berhasil. Anda dapat mencoba kembali atau melanjutkan ke modul.":"");
     menu.hidden = false;
     document.documentElement.classList.remove("ppg54-lock-page");
     document.body.classList.remove("ppg54-lock-page");
@@ -28,11 +28,11 @@
 
   // Optional attendance biometrics: server resolves the verified account and rollout scope.
   const faceButton=menu.querySelector("[data-face]");
-  let faceDialog=null;
+  let faceDialog=null, faceStatusUnavailable=false;
   async function faceRpc(action="status", did=null, query=null, confirm=null){
     const entry=access.storedEntry();
     if(!entry?.entry) throw Error("Sesi Dashboard perlu dimulai kembali.");
-    const response=await fetch(SURL+"/functions/v1/ubaid-face-enrollment",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"dashboard_face",token:access.identity.token,data:{action,entry:entry.entry,did,query,confirm}}),cache:"no-store"});
+    const response=await fetch(SURL+"/functions/v1/ubaid-face-enrollment",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"dashboard_face",token:access.identity.token,data:{action,entry:entry.entry,did,query,confirm}})});
     const data=await response.json();
     if(!response.ok||!data.ok)throw Error(data.error||"Registrasi wajah belum tersedia.");
     return data;
@@ -42,9 +42,10 @@
     const generation=loginGeneration;
     const same=()=>generation===loginGeneration&&!!access.identity;
     let status;
-    try{status=await faceRpc()}catch{return true}
-    if(!same()||!status.available)return true;
-    faceButton.hidden=false;
+    try{status=await faceRpc()}catch{if(same()){faceStatusUnavailable=true;faceButton.textContent="Coba periksa status wajah";faceButton.hidden=false;message("Pemeriksaan status wajah belum berhasil. Silakan coba kembali.")}return true}
+    if(!same())return false;
+    faceStatusUnavailable=false;message("");faceButton.textContent="Registrasi wajah & foto profil";faceButton.hidden=!status.available;
+    if(!status.available)return true;
     if(skip)return true;
     return new Promise(resolve=>{
       let closed=false,working=false;
