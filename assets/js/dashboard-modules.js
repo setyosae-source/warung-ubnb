@@ -32,7 +32,7 @@
   async function faceRpc(action="status", did=null, query=null, confirm=null){
     const entry=access.storedEntry();
     if(!entry?.entry) throw Error("Sesi Dashboard perlu dimulai kembali.");
-    const response=await fetch(SURL+"/functions/v1/ubaid-face-enrollment",{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify({action:"dashboard_face",token:access.identity.token,data:{action,entry:entry.entry,did,query,confirm}})});
+    const response=await window.UBNBSecurity.dashboardFaceRequest({action:"dashboard_face",token:access.identity.token,data:{action,entry:entry.entry,did,query,confirm}});
     const data=await response.json();
     if(!response.ok||!data.ok)throw Error(data.error||"Registrasi wajah belum tersedia.");
     return data;
