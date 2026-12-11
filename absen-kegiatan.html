@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0f5f3a">
-<title>Absen Kegiatan · v93</title>
+<title>Absen Kegiatan · v94</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 *{box-sizing:border-box}
@@ -105,8 +105,8 @@ button,input,textarea{font:inherit}
   .action{font-size:13px;min-height:47px}
 }
 </style>
-<script src="https://ubnb.pw/ubnb-security.js?v=20261125-1"></script>
-</head>
+<script src="https://ubnb.pw/ubnb-security.js?v=20261211-3"></script>
+<style>#btnFaceOnline[hidden],#faceOnlineHint[hidden]{display:none!important}</style></head>
 <body>
 <div class="shell">
   <header class="hero"><h1>Absen Kegiatan</h1></header>
@@ -120,7 +120,7 @@ button,input,textarea{font:inherit}
 
     <div id="closedBox" class="closed"></div>
 
-    <section id="attendanceArea">
+    <section id="attendanceArea"><div id="faceOnlineHint" hidden style="padding:12px;margin:0 0 12px;background:#edf7ef;border:1px solid #b8dec3;border-radius:10px;color:#155b36;font-size:14px"><b>Biometrik Wajah tersedia</b><br>Pilih ID atau nama, lalu pilih hadir dengan biometrik wajah.</div>
       <div class="prompt">
         <div class="prompt-title">Masukkan ID Absen</div>
         <div class="prompt-sub">4 digit · otomatis diproses setelah digit terakhir</div>
@@ -171,7 +171,7 @@ button,input,textarea{font:inherit}
           <button id="btnSakit" class="action sakit">Sakit</button>
         </div>
 
-        <div id="reasonPanel" class="reason-panel">
+        <button id="btnFaceOnline" type="button" hidden style="width:100%;margin:10px 0;padding:13px;border:0;border-radius:10px;background:#14643d;color:white;font:inherit;font-weight:700;cursor:pointer">Hadir dengan Biometrik Wajah</button><div id="reasonPanel" class="reason-panel">
           <div class="reason-title">Silakan mengisi alasan izin</div>
           <div class="reason-help">
             Amal sholeh tetap melakukan izin manual melalui WhatsApp kepada Pak Yai Kelompok.
@@ -294,7 +294,7 @@ function setBusy(v){
   el.sakit.disabled=v;
   el.sendReason.disabled=v;
   el.closeAction.disabled=v;
-  el.cancelReason.disabled=v;
+  el.cancelReason.disabled=v;faceOnlineButton.disabled=v;
 }
 function renderCode(){
   el.boxes.forEach((b,i)=>{
@@ -331,9 +331,14 @@ function closeActionModal(){
   el.reasonPanel.classList.remove('show');
   el.actionButtons.style.display='grid';
   el.reason.value='';
+  faceOnlineButton.hidden=true;
 }
+const faceOnlineButton=document.getElementById('btnFaceOnline');let faceOnlineAvailable=false;
+async function faceEventCall(action,data={}){const r=await window.UBNBSecurity.eventFaceRequest({action,token,data});const j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||'Biometrik wajah belum tersedia');return j}
+async function checkFacePerson(row){faceOnlineButton.hidden=true;if(!faceOnlineAvailable)return;try{const d=await faceEventCall('event_person_status',{code:String(row.absen_code||code)});if(selected===row&&el.actionModal.classList.contains('show')&&!el.reasonPanel.classList.contains('show'))faceOnlineButton.hidden=!d.available}catch{}}
+faceOnlineButton.onclick=async()=>{const row=selected;if(!row||faceOnlineButton.disabled)return;setBusy(true);try{const result=await faceEventCall('event_invite',{code:String(row.absen_code||code),confirm:'official'});if(!result.available||! /^[a-f0-9]{64}$/.test(result.test_token||''))throw Error('Biometrik wajah belum tersedia untuk peserta ini');location.assign('/ubaid-face-attendance.html?from=event#online='+result.test_token)}catch(e){document.getElementById('actionStatus').textContent=e.message;setBusy(false)}};
 function openAction(row){
-  selected=row;
+  selected=row;faceOnlineButton.disabled=false;checkFacePerson(row);
   el.actionName.textContent=row.nama||'-';
   el.actionId.textContent='ID '+(row.absen_code||code||'—');
   el.reasonPanel.classList.remove('show');
@@ -386,7 +391,7 @@ function getGps(){
 
 function showReason(status){
  if(!selected||busy)return;pendingReasonStatus=status;clearStatus();
- el.actionButtons.style.display='none';el.reasonPanel.classList.add('show');
+ el.actionButtons.style.display='none';faceOnlineButton.hidden=true;el.reasonPanel.classList.add('show');
  el.reasonPanel.querySelector('.reason-title').textContent=status==='izin'?'Alasan izin':'Keterangan sakit (opsional)';
  el.reasonPanel.querySelector('.reason-help').textContent='Setelah tersimpan, WhatsApp KI sesuai scope acara akan dibuka. Tekan Kirim di WhatsApp untuk menyampaikan pesan.';
  el.reason.value='';setTimeout(()=>el.reason.focus(),60);
@@ -535,6 +540,7 @@ async function load(){
     hadirCount=daftar.filter(x=>x.status_hadir==='hadir').length;
     renderEvent();
     renderCode();
+    try{const f=await faceEventCall('event_status');faceOnlineAvailable=!!(f.available&&f.online);document.getElementById('faceOnlineHint').hidden=!faceOnlineAvailable}catch{}
   }catch(e){
     el.title.textContent='Absen tidak tersedia';
     el.meta.textContent=e?.message||String(e);
@@ -567,7 +573,7 @@ el.nameSearch.addEventListener('input',()=>{
 el.hadir.onclick=()=>submitStatus('hadir');
 el.sakit.onclick=()=>showReason('sakit');
 el.izin.onclick=()=>showReason('izin');
-el.cancelReason.onclick=()=>{
+el.cancelReason.onclick=()=>{if(selected)checkFacePerson(selected);
   el.reasonPanel.classList.remove('show');
   el.reason.value='';
   el.actionButtons.style.display='grid';
