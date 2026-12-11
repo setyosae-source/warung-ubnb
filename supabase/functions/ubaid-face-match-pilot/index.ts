@@ -3,6 +3,7 @@ const headers={'Content-Type':'application/json','Access-Control-Allow-Origin':o
 const response=(status:number,payload:unknown)=>new Response(JSON.stringify(payload),{status,headers});
 const actions=new Set(['events','online_events','online_invite','online_invite_official','online_open','online_match','terminal_match','event_status','event_person_status','event_invite','event_terminal']);
 function vectors(base64:string,count:number){const bytes=Uint8Array.from(atob(base64.replace(/\s/g,'')),c=>c.charCodeAt(0));if(bytes.length!==count*512)throw Error('Dimensi sampel tidak valid');const view=new DataView(bytes.buffer);return Array.from({length:count},(_,j)=>{const v=Array.from({length:128},(_,i)=>view.getFloat32((j*128+i)*4,true));if(v.some(n=>!Number.isFinite(n)||Math.abs(n)>5)||v.reduce((n,x)=>n+x*x,0)<.01)throw Error('Sampel tidak valid');return v})}
+function robustScore(ds:number[]){const sorted=[...ds].sort((a,b)=>a-b),mean=sorted.reduce((a,b)=>a+b,0)/3;return mean<=.5?mean:(sorted[0]<=.43&&sorted[1]<=.47&&sorted[2]<=.80?sorted[1]:mean)}
 function distance(a:number[],b:number[]){return Math.sqrt(a.reduce((s,x,i)=>s+(x-b[i])**2,0))}
 Deno.serve(async(req)=>{
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
@@ -27,7 +28,7 @@ Deno.serve(async(req)=>{
   if(!probes)return response(200,j);
   // The gallery exists solely inside the service response; never send templates to browsers.
   const gallery=Array.isArray(j.gallery)?j.gallery:[];
-  const scores=gallery.map((p:{nama:string;kelompok:string;did:string;template:string})=>{const templates=vectors(p.template,3);const ds=probes!.map(v=>templates.reduce((sum,t)=>sum+distance(v,t),0)/3);return {nama:p.nama,kelompok:p.kelompok,did:p.did,d:Math.max(...ds)}}).sort((a:{d:number},b:{d:number})=>a.d-b.d);
+  const scores=gallery.map((p:{nama:string;kelompok:string;did:string;template:string})=>{const templates=vectors(p.template,3);const ds=probes!.map(v=>robustScore(templates.map(t=>distance(v,t))));return {nama:p.nama,kelompok:p.kelompok,did:p.did,d:Math.max(...ds)}}).sort((a:{d:number},b:{d:number})=>a.d-b.d);
   const best=scores[0],second=scores[1],match=!!best&&best.d<=.5&&(!second||second.d-best.d>=.07);
   let receipt=null,officialResult=null;if(match&&action==='online_match'&&j.record_required){const rr=await fetch(url+'/rest/v1/rpc/ubaid_face_match_pilot_service',{method:'POST',headers:{Authorization:'Bearer '+key,apikey:key,'Content-Type':'application/json'},body:JSON.stringify({p_action:'online_record',p_token:token,p_data:{nonce:j.nonce,gps_ok:gpsOk?'yes':'no',...(j.official&&gps?{gps}:{})}})});const recorded=await rr.json();if(!rr.ok||!recorded.ok)return response(400,{ok:false,error:'Verifikasi cocok tetapi hasil uji belum disimpan'});receipt=recorded.receipt;officialResult=recorded.official_result||null}return response(200,{ok:true,match,empty:!gallery.length,remaining:j.remaining, ...(match?{nama:best.nama,kelompok:best.kelompok,did:best.did}:{}),receipt,official_result:officialResult,pilot:!j.official});
  }catch{return response(400,{ok:false,error:'Permintaan tidak valid atau pemrosesan gagal'})}
