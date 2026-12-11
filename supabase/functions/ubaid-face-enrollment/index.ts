@@ -1,5 +1,5 @@
 const origin='https://ubnb.pw',bucket='ubaid-profile-private';
-const headers={'Content-Type':'application/json','Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'content-type','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store','Vary':'Origin'};
+const headers={'Content-Type':'application/json','Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'content-type, cache-control, pragma','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store','Vary':'Origin'};
 const response=(status:number,payload:unknown)=>new Response(JSON.stringify(payload),{status,headers});
 const actions=new Set(['open','submit','submit_photo','dashboard_face','people','invite','pending','approve','reject','remove','photo','remove_photo']);
 Deno.serve(async(req)=>{
