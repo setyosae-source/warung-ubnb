@@ -32,7 +32,7 @@
   async function faceRpc(action="status", did=null, query=null, confirm=null){
     const entry=access.storedEntry();
     if(!entry?.entry) throw Error("Sesi Dashboard perlu dimulai kembali.");
-    const response=await fetch(SURL+"/functions/v1/ubaid-face-enrollment",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"dashboard_face",token:access.identity.token,data:{action,entry:entry.entry,did,query,confirm}})});
+    const response=await fetch(SURL+"/functions/v1/ubaid-face-enrollment",{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify({action:"dashboard_face",token:access.identity.token,data:{action,entry:entry.entry,did,query,confirm}})});
     const data=await response.json();
     if(!response.ok||!data.ok)throw Error(data.error||"Registrasi wajah belum tersedia.");
     return data;
@@ -42,7 +42,21 @@
     const generation=loginGeneration;
     const same=()=>generation===loginGeneration&&!!access.identity;
     let status;
-    try{status=await faceRpc()}catch{if(same()){faceStatusUnavailable=true;faceButton.textContent="Coba periksa status wajah";faceButton.hidden=false;message("Pemeriksaan status wajah belum berhasil. Silakan coba kembali.")}return true}
+    try{status=await faceRpc()}catch{
+      if(!same())return false;
+      faceStatusUnavailable=true;faceButton.textContent="Coba periksa status wajah";faceButton.hidden=false;message("Pemeriksaan status wajah belum berhasil. Silakan coba kembali.");
+      if(skip)return true;
+      return new Promise(resolve=>{
+        const overlay=document.createElement("div");faceDialog=overlay;
+        overlay.className="ubnb-module-lock";overlay.setAttribute("role","dialog");overlay.setAttribute("aria-modal","true");overlay.setAttribute("aria-label","Pemeriksaan wajah dan foto profil");
+        overlay.innerHTML='<div class="ubnb-module-card"><h2>Wajah & Foto Profil</h2><p>Belum dapat memeriksa status wajah dan foto profil. Coba kembali, atau lanjutkan tanpa pemeriksaan.</p><div class="ubnb-module-actions"><button type="button" data-retry>Coba kembali</button><button type="button" data-skip>Lanjut pilihan modul</button></div></div>';
+        document.body.append(overlay);
+        const close=()=>{overlay.remove();faceDialog=null};
+        overlay.querySelector("[data-retry]").onclick=async()=>{close();resolve(same()?await faceOnboarding():false)};
+        overlay.querySelector("[data-skip]").onclick=()=>{close();resolve(same())};
+        overlay.addEventListener("keydown",e=>{if(e.key==="Escape"){close();resolve(same())}});
+      });
+    }
     if(!same())return false;
     faceStatusUnavailable=false;message("");faceButton.textContent="Registrasi wajah & foto profil";faceButton.hidden=!status.available;
     if(!status.available)return true;
