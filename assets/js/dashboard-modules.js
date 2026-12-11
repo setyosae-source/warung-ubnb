@@ -11,7 +11,7 @@
   const menu = document.createElement("section");
   menu.id = "ubnb-module-menu";
   menu.hidden = true;
-  menu.innerHTML = `<div class="ubnb-module-menu-card"><div class="module-welcome"><div><h1>Selamat Datang</h1><p>Pilih modul yang akan digunakan</p></div><p data-name></p></div><div class="ubnb-module-options"><button data-database><i aria-hidden="true">🗂️</i><b>Database Perwira</b><span>Data jamaah dan pengurus, sensus, acara, absensi kegiatan, pernikahan, serta administrasi Desa Perwira.</span><em>Jamaah · Sensus · Acara · Absensi</em><strong>Masuk Database Perwira</strong></button><button data-ppg><i aria-hidden="true">📚</i><b>PPG Online</b><span>Program Pembinaan Generasi Penerus. Raport keluarga, kelas KBM, kurikulum, dan Chat Konsultasi.</span><em>Raport · KBM · Kehadiran · Kurikulum</em><strong>Masuk PPG Online</strong></button></div><p data-status role="status"></p><button type="button" data-face hidden style="margin:12px auto;padding:10px 16px;border:1px solid #537b66;border-radius:8px;background:white;color:#174c32;font-weight:700;cursor:pointer">Registrasi wajah & foto profil</button><div class="module-footer"><span>UBNB · Desa Perwira</span><button data-exit>Keluar akun</button></div></div>`;
+  menu.innerHTML = `<div class="ubnb-module-menu-card"><div class="module-welcome"><div><h1>Selamat Datang</h1><p>Pilih modul yang akan digunakan</p></div><p data-name></p></div><div class="ubnb-module-options"><button data-database><i aria-hidden="true">🗂️</i><b>Database Perwira</b><span>Data jamaah dan pengurus, sensus, acara, absensi kegiatan, pernikahan, serta administrasi Desa Perwira.</span><em>Jamaah · Sensus · Acara · Absensi</em><strong>Masuk Database Perwira</strong></button><button data-ppg><i aria-hidden="true">📚</i><b>PPG Online</b><span>Program Pembinaan Generasi Penerus. Raport keluarga, kelas KBM, kurikulum, dan Chat Konsultasi.</span><em>Raport · KBM · Kehadiran · Kurikulum</em><strong>Masuk PPG Online</strong></button></div><p data-status role="status"></p><button type="button" data-face hidden style="margin:12px auto;padding:10px 16px;border:1px solid #537b66;border-radius:8px;background:white;color:#174c32;font-weight:700;cursor:pointer">Biometrik wajah & foto profil</button><div class="module-footer"><span>UBNB · Desa Perwira</span><button data-exit>Keluar akun</button></div></div>`;
   document.body.append(menu);
   const message = (text) =>
     (menu.querySelector("[data-status]").textContent = text);
@@ -20,7 +20,7 @@
     document.getElementById("app").style.display = "none";
     menu.querySelector("[data-name]").textContent =
       access.identity?.name || CU?.nama || "";
-    message(faceStatusUnavailable?"Pemeriksaan status wajah belum berhasil. Anda dapat mencoba kembali atau melanjutkan ke modul.":"");
+    message(faceStatusUnavailable?"Pemeriksaan status biometrik wajah belum berhasil. Anda dapat mencoba kembali atau melanjutkan ke modul.":"");
     menu.hidden = false;
     document.documentElement.classList.remove("ppg54-lock-page");
     document.body.classList.remove("ppg54-lock-page");
@@ -34,7 +34,7 @@
     if(!entry?.entry) throw Error("Sesi Dashboard perlu dimulai kembali.");
     const response=await window.UBNBSecurity.dashboardFaceRequest({action:"dashboard_face",token:access.identity.token,data:{action,entry:entry.entry,did,query,confirm}});
     const data=await response.json();
-    if(!response.ok||!data.ok)throw Error(data.error||"Registrasi wajah belum tersedia.");
+    if(!response.ok||!data.ok)throw Error(data.error||"Registrasi biometrik wajah belum tersedia.");
     return data;
   }
   async function faceOnboarding({skip=false}={}){
@@ -44,12 +44,12 @@
     let status;
     try{status=await faceRpc()}catch{
       if(!same())return false;
-      faceStatusUnavailable=true;faceButton.textContent="Coba periksa status wajah";faceButton.hidden=false;message("Pemeriksaan status wajah belum berhasil. Silakan coba kembali.");
+      faceStatusUnavailable=true;faceButton.textContent="Coba periksa biometrik wajah";faceButton.hidden=false;message("Pemeriksaan status biometrik wajah belum berhasil. Silakan coba kembali.");
       if(skip)return true;
       return new Promise(resolve=>{
         const overlay=document.createElement("div");faceDialog=overlay;
-        overlay.className="ubnb-module-lock ubaid-face-dialog";overlay.setAttribute("role","dialog");overlay.setAttribute("aria-modal","true");overlay.setAttribute("aria-label","Pemeriksaan wajah dan foto profil");
-        overlay.innerHTML='<div class="ubnb-module-card"><h2>Wajah & Foto Profil</h2><p>Belum dapat memeriksa status wajah dan foto profil. Coba kembali, atau lanjutkan tanpa pemeriksaan.</p><div class="ubnb-module-actions"><button type="button" data-retry>Coba kembali</button><button type="button" data-skip>Lanjut pilihan modul</button></div></div>';
+        overlay.className="ubnb-module-lock ubaid-face-dialog";overlay.setAttribute("role","dialog");overlay.setAttribute("aria-modal","true");overlay.setAttribute("aria-label","Pemeriksaan biometrik wajah dan foto profil");
+        overlay.innerHTML='<div class="ubnb-module-card"><h2>Biometrik Wajah & Foto Profil</h2><p>Belum dapat memeriksa status biometrik wajah dan foto profil. Coba kembali, atau lanjutkan tanpa pemeriksaan.</p><div class="ubnb-module-actions"><button type="button" data-retry>Coba kembali</button><button type="button" data-skip>Lanjut pilihan modul</button></div></div>';
         document.body.append(overlay);
         const close=()=>{overlay.remove();faceDialog=null};
         overlay.querySelector("[data-retry]").onclick=async()=>{close();resolve(same()?await faceOnboarding():false)};
@@ -58,22 +58,22 @@
       });
     }
     if(!same())return false;
-    faceStatusUnavailable=false;message("");faceButton.textContent="Registrasi wajah & foto profil";faceButton.hidden=!status.available;
+    faceStatusUnavailable=false;message("");faceButton.textContent="Biometrik wajah & foto profil";faceButton.hidden=!status.available;
     if(!status.available)return true;
     if(skip)return true;
     return new Promise(resolve=>{
       let closed=false,working=false;
       const overlay=document.createElement("div");faceDialog=overlay;
-      overlay.className="ubnb-module-lock ubaid-face-dialog";overlay.setAttribute("role","dialog");overlay.setAttribute("aria-modal","true");overlay.setAttribute("aria-label","Registrasi wajah dan foto profil");
+      overlay.className="ubnb-module-lock ubaid-face-dialog";overlay.setAttribute("role","dialog");overlay.setAttribute("aria-modal","true");overlay.setAttribute("aria-label","Registrasi biometrik wajah dan foto profil");
       const card=document.createElement("div");card.className="ubnb-module-card";
       overlay.append(card);document.body.append(overlay);
       const close=(result=true)=>{if(closed)return;closed=true;overlay.remove();faceDialog=null;resolve(result)};
-      const title=document.createElement("h2");title.textContent="Wajah & Foto Profil";
+      const title=document.createElement("h2");title.textContent="Biometrik Wajah & Foto Profil";
       const description=document.createElement("p"),details=document.createElement("div"),error=document.createElement("p"),actions=document.createElement("div");
       description.className="ubaid-face-identity";details.className="ubaid-face-details";error.className="ubaid-face-error";error.setAttribute("role","alert");actions.className="ubnb-module-actions";card.append(title,description,details,error,actions);
       function button(label,fn,variant="secondary"){const b=document.createElement("button");b.type="button";b.className="ubaid-face-action-"+variant;b.textContent=label;b.onclick=async()=>{if(working||!same())return;error.textContent="";try{await fn()}catch(e){error.textContent=e.message||"Tidak dapat diproses.";working=false;for(const x of actions.querySelectorAll("button"))x.disabled=false}};actions.append(b);return b}
       async function invite(person,action){
-        const label=action==="profile"?"ambil foto profil":action==="replace"?"ganti template wajah":"daftarkan wajah";
+        const label=action==="profile"?"ambil foto profil":action==="replace"?"ubah biometrik wajah":"daftarkan biometrik wajah";
         if(!window.confirm("Lanjut "+label+" untuk "+person.nama+"? Pastikan orang yang bersangkutan bersedia."))return;
         working=true;for(const x of actions.querySelectorAll("button"))x.disabled=true;
         const d=await faceRpc(action,person.did||null,null,"yes");
@@ -85,11 +85,11 @@
       function renderPerson(person,self=true){
         details.replaceChildren();actions.replaceChildren();error.textContent="";
         description.textContent=person.nama+" · "+(person.kelompok||person.kelompok_nama||"");
-        for(const [label,done,positive,negative] of [["Registrasi wajah",person.enrolled,"Terdaftar","Belum terdaftar"],["Foto profil",person.has_photo,"Tersedia","Belum tersedia"]]){const row=document.createElement("div");row.className="ubaid-face-status";const name=document.createElement("span"),badge=document.createElement("span");name.textContent=label;badge.className="ubaid-face-badge "+(done?"is-ready":"is-pending");badge.textContent=done?positive:negative;row.append(name,badge);details.append(row)}
-        const note=document.createElement("p");note.className="ubaid-face-note";note.textContent="Registrasi sukarela. Foto profil opsional dan tersimpan privat. Metode absensi lain tetap tersedia.";details.append(note);
-        if(!person.enrolled)button("Daftar wajah",()=>invite(person,"register"),"primary");
-        else {button(person.has_photo?"Ubah foto profil":"Ambil foto profil",()=>invite(person,"profile"),person.has_photo?"secondary":"primary");button("Ubah registrasi wajah",()=>invite(person,"replace"))}
-        if(self)button("Daftarkan atau ubah wajah jamaah lain",async()=>{
+        for(const [label,done,positive,negative] of [["Biometrik wajah (wajib)",person.enrolled,"Terdaftar","Belum terdaftar"],["Foto profil (opsional)",person.has_photo,"Tersedia","Belum tersedia"]]){const row=document.createElement("div");row.className="ubaid-face-status";const name=document.createElement("span"),badge=document.createElement("span");name.textContent=label;badge.className="ubaid-face-badge "+(done?"is-ready":"is-pending");badge.textContent=done?positive:negative;row.append(name,badge);details.append(row)}
+        const note=document.createElement("p");note.className="ubaid-face-note";note.textContent="Biometrik wajah wajib dilengkapi untuk absensi UBAID, dengan persetujuan peserta. Foto profil opsional. Metode absensi lain tetap tersedia selama uji coba.";details.append(note);
+        if(!person.enrolled)button("Daftar biometrik wajah",()=>invite(person,"register"),"primary");
+        else {button(person.has_photo?"Ubah foto profil":"Ambil foto profil",()=>invite(person,"profile"),"secondary");button("Ubah biometrik wajah",()=>invite(person,"replace"))}
+        if(self)button("Daftarkan biometrik jamaah lain",async()=>{
           if(status.can_manage){renderSearch();return}
           if(window.confirm("Pilih akun jamaah yang bersangkutan terlebih dahulu. Lanjut ke pemilihan nama?")){close(false);await logout()}
         });
@@ -107,7 +107,7 @@
       }
       function render(){
         if(status.verified){renderPerson(status);return}
-        description.textContent="Verifikasi Kunci Login untuk memeriksa status dan mendaftarkan wajah serta foto profil. Anda juga dapat langsung melanjutkan tanpa registrasi.";
+        description.textContent="Verifikasi Kunci Login untuk memeriksa status dan mendaftarkan biometrik wajah serta foto profil. Anda juga dapat langsung melanjutkan tanpa registrasi.";
         details.replaceChildren();actions.replaceChildren();
         button("Verifikasi Kunci Login",async()=>{overlay.remove();faceDialog=null;try{const entry=await access.gate("ppg",{requirePin:true,initial:true});if(!same()||!entry){close(true);return}status=await faceRpc();if(!same()){close(false);return}faceDialog=overlay;document.body.append(overlay);render()}catch(e){if(same()&&!closed){faceDialog=overlay;document.body.append(overlay)}throw e}});
         button("Lanjut ke pilihan modul",()=>close(true),"continue");
