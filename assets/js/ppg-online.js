@@ -1556,7 +1556,7 @@
     if (!host) { host=document.createElement("div");host.id="ppgSharedHost";target.before(host); }
     if (window.UBAIDPPGShared) return window.UBAIDPPGShared.install(host);
     if (document.getElementById("ubaidPPGScript")) return;
-    const tag=document.createElement("script");tag.id="ubaidPPGScript";tag.src="/assets/js/ubaid-ppg-shared.js?v=1";tag.onload=()=>window.UBAIDPPGShared?.install(host);document.head.append(tag);
+    const tag=document.createElement("script");tag.id="ubaidPPGScript";tag.src="/assets/js/ubaid-ppg-shared.js?v=2";tag.onload=()=>window.UBAIDPPGShared?.install(host);document.head.append(tag);
   }
   async function applyOnlineEntry(result) {
     const n = ++identityGeneration;
