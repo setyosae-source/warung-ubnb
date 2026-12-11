@@ -1,7 +1,7 @@
 const origin='https://ubnb.pw',bucket='ubaid-profile-private';
 const headers={'Content-Type':'application/json','Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'content-type','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store','Vary':'Origin'};
 const response=(status:number,payload:unknown)=>new Response(JSON.stringify(payload),{status,headers});
-const actions=new Set(['open','submit','people','invite','pending','approve','reject','remove','photo','remove_photo']);
+const actions=new Set(['open','submit','submit_photo','dashboard_face','people','invite','pending','approve','reject','remove','photo','remove_photo']);
 Deno.serve(async(req)=>{
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
  if(req.method!=='POST')return response(405,{ok:false,error:'Metode tidak valid'});
@@ -17,15 +17,21 @@ Deno.serve(async(req)=>{
   const raw=await req.text();if(raw.length>210000)return response(413,{ok:false,error:'Data terlalu besar'});
   const body=JSON.parse(raw);if(!body||typeof body!=='object'||!actions.has(body.action)||typeof body.token!=='string'||body.token.length<16||body.token.length>512||!body.data||typeof body.data!=='object'||Array.isArray(body.data))return response(400,{ok:false,error:'Permintaan tidak valid'});
   const action=body.action,token=body.token,d=body.data;let data:Record<string,string>={};
-  if(action==='submit'){
+  if(action==='dashboard_face'){
+   if(!['status','people','register','replace','profile'].includes(d.action)||typeof d.entry!=='string'||!/^[a-f0-9]{64}$/.test(d.entry)||!/^[a-f0-9]{64}$/.test(token))return response(400,{ok:false,error:'Sesi Dashboard tidak valid'});
+   const r=await fetch(url+'/rest/v1/rpc/ubaid_dashboard_face_service',{method:'POST',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({p_action:d.action,p_selected:token,p_entry:d.entry,p_did:typeof d.did==='string'?d.did.slice(0,128):null,p_query:typeof d.query==='string'?d.query.slice(0,80):null,p_confirm:d.confirm==='yes'?'yes':null})});const result=await r.json();if(!r.ok)return response(400,{ok:false,error:'Permintaan Dashboard gagal'});return response(result.ok?200:403,result);
+  }
+  if(action==='submit'||action==='submit_photo'){
+   if(action==='submit'){
    if(d.consent!=='pilot-adult-v1'||d.model!=='face-api-0.22.2-128-f32le'||typeof d.template!=='string'||!/^[A-Za-z0-9+/]{2048}$/.test(d.template))return response(400,{ok:false,error:'Sampel tidak valid'});
    const bytes=Uint8Array.from(atob(d.template),c=>c.charCodeAt(0));if(bytes.length!==1536)return response(400,{ok:false,error:'Sampel tidak valid'});
    const view=new DataView(bytes.buffer);for(let j=0;j<3;j++){let norm=0;for(let i=0;i<128;i++){const n=view.getFloat32((j*128+i)*4,true);if(!Number.isFinite(n)||Math.abs(n)>5)return response(400,{ok:false,error:'Sampel tidak valid'});norm+=n*n}if(norm<.01||norm>100)return response(400,{ok:false,error:'Sampel tidak valid'})}
    data={consent:d.consent,model:d.model,template:d.template};
+   }else if(!d.photo||d.photo_consent!=='yes')return response(400,{ok:false,error:'Persetujuan foto profil diperlukan'});
    if(d.photo!==undefined&&d.photo!==''){
     if(d.photo_consent!=='yes'||typeof d.photo!=='string'||d.photo.length>200000||!/^[A-Za-z0-9+/]+={0,2}$/.test(d.photo))return response(400,{ok:false,error:'Foto profil tidak valid'});
     const pic=Uint8Array.from(atob(d.photo),c=>c.charCodeAt(0));if(pic.length<100||pic.length>150000||pic[0]!==255||pic[1]!==216||pic[pic.length-2]!==255||pic[pic.length-1]!==217)return response(400,{ok:false,error:'Foto JPEG tidak valid'});
-    const invitation=await rpc('open',token);if(invitation.status!=='invited')return response(400,{ok:false,error:'Tautan telah digunakan'});
+    const invitation=await rpc('open',token);if(invitation.status!=='invited'||(action==='submit_photo'&&invitation.purpose!=='profile')||(action==='submit'&&invitation.purpose!=='face'))return response(400,{ok:false,error:'Tautan telah digunakan'});
     uploaded=crypto.randomUUID()+'.jpg';const r=await fetch(url+'/storage/v1/object/'+bucket+'/'+uploaded,{method:'POST',headers:{...auth,'Content-Type':'image/jpeg','x-upsert':'false'},body:pic});if(!r.ok){uploaded=undefined;return response(503,{ok:false,error:'Foto tidak dapat disimpan'})}
     data.photo_path=uploaded;data.photo_consent='yes';
    }
@@ -33,7 +39,7 @@ Deno.serve(async(req)=>{
   else if(['invite','remove','photo','remove_photo'].includes(action))data={did:String(d.did||'').slice(0,128),confirm:d.confirm==='yes'?'yes':'no'};
   else if(action==='approve'||action==='reject')data={id:String(d.id||'').slice(0,36),confirm:d.confirm==='yes'?'yes':'no'};
   const result=await rpc(action,token,data);committed=true;
-  if(action==='submit'&&result.old_photo_path)await erase(result.old_photo_path);
+  if((action==='submit'||action==='submit_photo')&&result.old_photo_path)await erase(result.old_photo_path);
   if(action==='remove_photo'&&result.photo_path)await erase(result.photo_path);
   if(action==='photo'&&result.photo_path){const sign=await fetch(url+'/storage/v1/object/sign/'+bucket+'/'+result.photo_path,{method:'POST',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({expiresIn:120})});if(!sign.ok)return response(503,{ok:false,error:'Foto tidak dapat ditampilkan'});const signed=await sign.json();result.photo_url=url+'/storage/v1'+signed.signedURL}
   delete result.old_photo_path;delete result.photo_path;return response(200,result);
