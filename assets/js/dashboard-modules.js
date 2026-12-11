@@ -87,13 +87,31 @@
         description.textContent=person.nama+" · "+(person.kelompok||person.kelompok_nama||"");
         for(const [label,done,positive,negative] of [["Biometrik wajah (wajib)",person.enrolled,"Terdaftar","Belum terdaftar"],["Foto profil (opsional)",person.has_photo,"Tersedia","Belum tersedia"]]){const row=document.createElement("div");row.className="ubaid-face-status";const name=document.createElement("span"),badge=document.createElement("span");name.textContent=label;badge.className="ubaid-face-badge "+(done?"is-ready":"is-pending");badge.textContent=done?positive:negative;row.append(name,badge);details.append(row)}
         const note=document.createElement("p");note.className="ubaid-face-note";note.textContent="Biometrik wajah wajib dilengkapi untuk absensi UBAID, dengan persetujuan peserta. Foto profil opsional. Metode absensi lain tetap tersedia selama uji coba.";details.append(note);
-        if(!person.enrolled)button("Daftar biometrik wajah",()=>invite(person,"register"),"primary");
-        else {button(person.has_photo?"Ubah foto profil":"Ambil foto profil",()=>invite(person,"profile"),"secondary");button("Ubah biometrik wajah",()=>invite(person,"replace"))}
-        if(self)button("Daftarkan biometrik jamaah lain",async()=>{
-          if(status.can_manage){renderSearch();return}
-          if(window.confirm("Pilih akun jamaah yang bersangkutan terlebih dahulu. Lanjut ke pemilihan nama?")){close(false);await logout()}
-        });
-        else button("Kembali ke akun saya",()=>renderPerson(status,true));
+        if(person.can_register!==false){
+          if(!person.enrolled)button("Daftar biometrik wajah",()=>invite(person,"register"),"primary");
+          else button("Ubah biometrik wajah",()=>invite(person,"replace"));
+          button(person.has_photo?"Ubah foto profil":"Ambil foto profil (opsional)",()=>invite(person,"profile"));
+        }else{const p=document.createElement("p");p.className="ubaid-face-note";p.textContent="Pendaftaran membutuhkan orang tua atau wali dewasa yang login dan mendampingi.";details.append(p)}
+        if(Array.isArray(status.family))button("Kembali ke daftar keluarga",renderFamily);
+        else if(self&&status.can_manage)button("Cari jamaah lain",renderSearch);
+        else if(!self)button("Kembali ke daftar keluarga",()=>Array.isArray(status.family)?renderFamily():renderPerson(status,true));
+        button("Lanjut ke pilihan modul",()=>close(true),"continue");
+      }
+      function renderFamily(){
+        title.textContent="Kelengkapan Data Keluarga";details.replaceChildren();actions.replaceChildren();error.textContent="";
+        const family=status.family||[];
+        description.textContent=(status.kelompok||"")+" · "+family.filter(p=>p.enrolled).length+" dari "+family.length+" biometrik terdaftar";
+        const guide=document.createElement("p");guide.className="ubaid-face-note";guide.textContent="Biometrik wajah wajib · Foto profil opsional. Pilih anggota keluarga untuk melengkapi data.";details.append(guide);
+        for(const person of family){
+          const b=document.createElement("button");b.type="button";b.className="ubaid-family-member";
+          const n=document.createElement("strong");n.textContent=person.nama+(person.is_self?" (Anda)":"");
+          const summary=document.createElement("div");summary.className="ubaid-family-badges";
+          for(const [done,label] of [[person.enrolled,person.enrolled?"Biometrik: terdaftar":"Biometrik: belum"],[person.has_photo,person.has_photo?"Foto: ada":"Foto: belum"]]){
+            const badge=document.createElement("span");badge.className="ubaid-face-badge "+(done?"is-ready":"is-pending");badge.textContent=label;summary.append(badge);
+          }
+          b.append(n,summary);b.onclick=()=>{title.textContent="Biometrik Wajah & Foto Profil";renderPerson(person,person.is_self)};details.append(b);
+        }
+        if(status.can_manage)button("Cari jamaah lain (pengurus)",()=>{title.textContent="Cari jamaah";renderSearch()});
         button("Lanjut ke pilihan modul",()=>close(true),"continue");
       }
       function renderSearch(){
@@ -106,7 +124,7 @@
         button("Lanjut ke pilihan modul",()=>close(true),"continue");
       }
       function render(){
-        if(status.verified){renderPerson(status);return}
+        if(status.verified){if(Array.isArray(status.family))renderFamily();else renderPerson(status);return}
         description.textContent="Verifikasi Kunci Login untuk memeriksa status dan mendaftarkan biometrik wajah serta foto profil. Anda juga dapat langsung melanjutkan tanpa registrasi.";
         details.replaceChildren();actions.replaceChildren();
         button("Verifikasi Kunci Login",async()=>{overlay.remove();faceDialog=null;try{const entry=await access.gate("ppg",{requirePin:true,initial:true});if(!same()||!entry){close(true);return}status=await faceRpc();if(!same()){close(false);return}faceDialog=overlay;document.body.append(overlay);render()}catch(e){if(same()&&!closed){faceDialog=overlay;document.body.append(overlay)}throw e}});
