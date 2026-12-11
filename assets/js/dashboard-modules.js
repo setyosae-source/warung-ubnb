@@ -48,7 +48,7 @@
       if(skip)return true;
       return new Promise(resolve=>{
         const overlay=document.createElement("div");faceDialog=overlay;
-        overlay.className="ubnb-module-lock";overlay.setAttribute("role","dialog");overlay.setAttribute("aria-modal","true");overlay.setAttribute("aria-label","Pemeriksaan wajah dan foto profil");
+        overlay.className="ubnb-module-lock ubaid-face-dialog";overlay.setAttribute("role","dialog");overlay.setAttribute("aria-modal","true");overlay.setAttribute("aria-label","Pemeriksaan wajah dan foto profil");
         overlay.innerHTML='<div class="ubnb-module-card"><h2>Wajah & Foto Profil</h2><p>Belum dapat memeriksa status wajah dan foto profil. Coba kembali, atau lanjutkan tanpa pemeriksaan.</p><div class="ubnb-module-actions"><button type="button" data-retry>Coba kembali</button><button type="button" data-skip>Lanjut pilihan modul</button></div></div>';
         document.body.append(overlay);
         const close=()=>{overlay.remove();faceDialog=null};
@@ -64,14 +64,14 @@
     return new Promise(resolve=>{
       let closed=false,working=false;
       const overlay=document.createElement("div");faceDialog=overlay;
-      overlay.className="ubnb-module-lock";overlay.setAttribute("role","dialog");overlay.setAttribute("aria-modal","true");overlay.setAttribute("aria-label","Registrasi wajah dan foto profil");
-      const card=document.createElement("div");card.className="ubnb-module-card";card.style.maxHeight="85dvh";card.style.overflowY="auto";
+      overlay.className="ubnb-module-lock ubaid-face-dialog";overlay.setAttribute("role","dialog");overlay.setAttribute("aria-modal","true");overlay.setAttribute("aria-label","Registrasi wajah dan foto profil");
+      const card=document.createElement("div");card.className="ubnb-module-card";
       overlay.append(card);document.body.append(overlay);
       const close=(result=true)=>{if(closed)return;closed=true;overlay.remove();faceDialog=null;resolve(result)};
       const title=document.createElement("h2");title.textContent="Wajah & Foto Profil";
       const description=document.createElement("p"),details=document.createElement("div"),error=document.createElement("p"),actions=document.createElement("div");
-      error.setAttribute("role","alert");error.style.color="#a32121";actions.className="ubnb-module-actions";card.append(title,description,details,error,actions);
-      function button(label,fn){const b=document.createElement("button");b.type="button";b.textContent=label;b.onclick=async()=>{if(working||!same())return;error.textContent="";try{await fn()}catch(e){error.textContent=e.message||"Tidak dapat diproses.";working=false;for(const x of actions.querySelectorAll("button"))x.disabled=false}};actions.append(b);return b}
+      description.className="ubaid-face-identity";details.className="ubaid-face-details";error.className="ubaid-face-error";error.setAttribute("role","alert");actions.className="ubnb-module-actions";card.append(title,description,details,error,actions);
+      function button(label,fn,variant="secondary"){const b=document.createElement("button");b.type="button";b.className="ubaid-face-action-"+variant;b.textContent=label;b.onclick=async()=>{if(working||!same())return;error.textContent="";try{await fn()}catch(e){error.textContent=e.message||"Tidak dapat diproses.";working=false;for(const x of actions.querySelectorAll("button"))x.disabled=false}};actions.append(b);return b}
       async function invite(person,action){
         const label=action==="profile"?"ambil foto profil":action==="replace"?"ganti template wajah":"daftarkan wajah";
         if(!window.confirm("Lanjut "+label+" untuk "+person.nama+"? Pastikan orang yang bersangkutan bersedia."))return;
@@ -85,16 +85,16 @@
       function renderPerson(person,self=true){
         details.replaceChildren();actions.replaceChildren();error.textContent="";
         description.textContent=person.nama+" · "+(person.kelompok||person.kelompok_nama||"");
-        for(const text of ["Wajah: "+(person.enrolled?"Sudah terdaftar":"Belum terdaftar"),"Foto profil: "+(person.has_photo?"Sudah tersedia":"Belum tersedia")]){const p=document.createElement("p");p.textContent=text;details.append(p)}
-        const note=document.createElement("p");note.textContent="Pendaftaran sukarela. Foto profil bersifat opsional dan disimpan privat. Metode absensi lain tetap tersedia.";details.append(note);
-        if(!person.enrolled)button("Daftar wajah + opsi foto profil",()=>invite(person,"register"));
-        else {button(person.has_photo?"Ubah foto profil":"Ambil foto profil",()=>invite(person,"profile"));button("Ubah pendaftaran wajah",()=>invite(person,"replace"))}
-        if(self)button("Ya, daftar atau ubah orang lain",async()=>{
+        for(const [label,done,positive,negative] of [["Registrasi wajah",person.enrolled,"Terdaftar","Belum terdaftar"],["Foto profil",person.has_photo,"Tersedia","Belum tersedia"]]){const row=document.createElement("div");row.className="ubaid-face-status";const name=document.createElement("span"),badge=document.createElement("span");name.textContent=label;badge.className="ubaid-face-badge "+(done?"is-ready":"is-pending");badge.textContent=done?positive:negative;row.append(name,badge);details.append(row)}
+        const note=document.createElement("p");note.className="ubaid-face-note";note.textContent="Registrasi sukarela. Foto profil opsional dan tersimpan privat. Metode absensi lain tetap tersedia.";details.append(note);
+        if(!person.enrolled)button("Daftar wajah",()=>invite(person,"register"),"primary");
+        else {button(person.has_photo?"Ubah foto profil":"Ambil foto profil",()=>invite(person,"profile"),person.has_photo?"secondary":"primary");button("Ubah registrasi wajah",()=>invite(person,"replace"))}
+        if(self)button("Daftarkan atau ubah wajah jamaah lain",async()=>{
           if(status.can_manage){renderSearch();return}
           if(window.confirm("Pilih akun jamaah yang bersangkutan terlebih dahulu. Lanjut ke pemilihan nama?")){close(false);await logout()}
         });
         else button("Kembali ke akun saya",()=>renderPerson(status,true));
-        button("Tidak, lanjut pilihan modul",()=>close(true));
+        button("Lanjut ke pilihan modul",()=>close(true),"continue");
       }
       function renderSearch(){
         details.replaceChildren();actions.replaceChildren();
@@ -103,14 +103,14 @@
         const list=document.createElement("div");details.append(input,list);
         button("Cari nama",async()=>{if(input.value.trim().length<2){error.textContent="Ketik minimal 2 huruf.";return}working=true;try{const r=await faceRpc("people",null,input.value.trim());if(!same()||closed)return;list.replaceChildren();for(const p of r.people||[]){const b=document.createElement("button");b.type="button";b.textContent=p.nama+" · "+p.kelompok_nama;b.onclick=()=>renderPerson(p,false);b.style.cssText="display:block;width:100%;padding:9px;margin:6px 0;text-align:left";list.append(b)}if(!list.children.length)list.textContent="Nama tidak ditemukan."}finally{working=false}});
         button("Kembali ke akun saya",()=>renderPerson(status,true));
-        button("Tidak, lanjut pilihan modul",()=>close(true));
+        button("Lanjut ke pilihan modul",()=>close(true),"continue");
       }
       function render(){
         if(status.verified){renderPerson(status);return}
         description.textContent="Verifikasi Kunci Login untuk memeriksa status dan mendaftarkan wajah serta foto profil. Anda juga dapat langsung melanjutkan tanpa registrasi.";
         details.replaceChildren();actions.replaceChildren();
         button("Verifikasi Kunci Login",async()=>{overlay.remove();faceDialog=null;try{const entry=await access.gate("ppg",{requirePin:true,initial:true});if(!same()||!entry){close(true);return}status=await faceRpc();if(!same()){close(false);return}faceDialog=overlay;document.body.append(overlay);render()}catch(e){if(same()&&!closed){faceDialog=overlay;document.body.append(overlay)}throw e}});
-        button("Tidak, lanjut pilihan modul",()=>close(true));
+        button("Lanjut ke pilihan modul",()=>close(true),"continue");
       }
       overlay.addEventListener("keydown",e=>{if(e.key==="Escape")close(true)});
       render();
