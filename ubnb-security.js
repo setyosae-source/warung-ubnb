@@ -30,5 +30,6 @@ if(!localStorage.getItem(key('staff'))){sessionStorage.removeItem('jw_adm');['ub
 async function register(sb,name,phone,pin,anggota,did){const {data,error}=await call(sb,'ubnb_secure_member_register',{p_name:name,p_phone:phone,p_pin:pin,p_anggota_id:anggota||null,p_jamaah_did:did||null});if(error||!data?.ok)return{data:null,error:{message:data?.error||error?.message||'Gagal mendaftar'}};localStorage.setItem(key('member'),data.token);return{data:data.user,error:null}}
 // Only this fixed endpoint uses its own verified dashboard session in the request body.
 async function dashboardFaceRequest(payload){return nativeFetch(origin+'/functions/v1/ubaid-face-enrollment',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(payload),redirect:'error'});}
-global.UBNBSecurity={register,login,resume,logout,result,requireStaff,hash,dashboardFaceRequest};
+async function eventFaceRequest(payload){return nativeFetch(origin+'/functions/v1/ubaid-face-match-pilot',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(payload),redirect:'error'});}
+global.UBNBSecurity={register,login,resume,logout,result,requireStaff,hash,dashboardFaceRequest,eventFaceRequest};
 })(window);
