@@ -25,7 +25,7 @@
     const shortcut=menu.querySelector("[data-attendance]");
     shortcut.hidden=true;
     const e=access.storedEntry();
-    if(e?.verified&&access.identity)access.rpc("ubaid_attendance_v2",{p_action:"access",p_data:{}},{entry:e.entry}).then(d=>{if(d.pilot)shortcut.hidden=false}).catch(()=>{});
+    if(e?.verified&&access.identity)access.rpc("ubaid_attendance_v2",{p_action:"access",p_data:{}},{entry:e.entry}).then(d=>{if(d.pilot||d.ppg)shortcut.hidden=false}).catch(()=>{});
     document.documentElement.classList.remove("ppg54-lock-page");
     document.body.classList.remove("ppg54-lock-page");
   }
@@ -262,7 +262,7 @@
     b.type = "button";
     b.textContent = "Pilihan modul";
     b.onclick = showModules;
-    bar.append(b); const e=access.storedEntry(); if(e?.verified)access.rpc("ubaid_attendance_v2",{p_action:"access",p_data:{}},{entry:e.entry}).then(d=>{if(!d.pilot)return;const a=document.createElement("button");a.className="btn";a.textContent="Absen Acara";a.onclick=()=>location.assign("/absen-acara.html");bar.append(a)}).catch(()=>{});
+    bar.append(b); const e=access.storedEntry(); if(e?.verified)access.rpc("ubaid_attendance_v2",{p_action:"access",p_data:{}},{entry:e.entry}).then(d=>{if(!d.pilot&&!d.ppg)return;const a=document.createElement("button");a.className="btn";a.textContent="Absen Acara";a.onclick=()=>location.assign("/absen-acara.html");bar.append(a)}).catch(()=>{});
   }
   async function start() {
     const wrap = document.getElementById("login-wrap");
