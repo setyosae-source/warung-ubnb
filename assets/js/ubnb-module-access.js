@@ -167,6 +167,32 @@
         pin.setAttribute("aria-label", "PIN Kunci Login 6 angka");
         confirmation.autocomplete = "new-password";
         confirmation.setAttribute("aria-label", "Konfirmasi PIN Kunci Login");
+        function recoveryForm() {
+          setup=false; form.onsubmit=ev=>ev.preventDefault();
+          title.textContent="Lupa PIN";
+          description.textContent="Ajukan permintaan kepada administrator UBNB. Setelah identitas Anda diverifikasi, administrator memberikan kode reset yang berlaku 15 menit.";
+          fields.replaceChildren();actions.replaceChildren();error.textContent="";
+          const code=document.createElement("input");code.type="text";code.autocomplete="off";code.maxLength=16;code.placeholder="Kode reset (16 karakter)";code.setAttribute("aria-label","Kode reset");const resetLink=new URLSearchParams(location.hash.slice(1)).get("reset");if(/^[a-f0-9]{16}$/i.test(resetLink||""))code.value=resetLink;
+          pin.value=confirmation.value="";pin.placeholder="PIN baru 6 angka";pin.autocomplete="new-password";confirmation.placeholder="Ulangi PIN baru";
+          const note=document.createElement("p");note.className="ubnb-recovery-note";note.textContent="Sudah mendapat kode dari administrator? Masukkan kode dan PIN baru di bawah.";
+          const wa=document.createElement("a");wa.className="ubnb-recovery-wa";wa.hidden=true;wa.target="_blank";wa.rel="noopener noreferrer";wa.textContent="Kirim permintaan lewat WhatsApp";fields.append(note,wa,code,pin,confirmation);
+          const run=async(action)=>{error.textContent="";for(const b of actions.querySelectorAll("button"))b.disabled=true;try{
+            if(action==="redeem"&&(!/^[a-f0-9]{16}$/i.test(code.value.trim())||!/^[0-9]{6}$/.test(pin.value)||pin.value!==confirmation.value)){error.textContent="Isi kode reset, PIN baru 6 angka, dan konfirmasi yang sama.";return}
+            const result=await rpc("ubnb_pin_recovery",{p_action:action,...(action==="redeem"?{p_code:code.value.trim(),p_pin:pin.value,p_confirm:confirmation.value}:{})});
+            if(e!==epoch||account!==selected?.token)return finish(null);
+            if(action==="request"){
+              if(!/^[a-f0-9]{32}$/.test(result.request_ref||"")||!/^62[0-9]{8,15}$/.test(result.wa||""))throw Error("Tautan WhatsApp belum tersedia.");
+              const approval="https://ubnb.pw/dashboard-kelompok.html?pin-approval="+result.request_ref;
+              wa.href="https://wa.me/"+result.wa+"?text="+encodeURIComponent("Assalamu'alaikum Pak Tiyo, saya "+selected.name+" ("+selected.group+"). Mohon persetujuan reset PIN Dashboard Kelompok.\n"+approval);
+              wa.hidden=false;note.textContent="Permintaan tercatat. Ketuk tombol WhatsApp di bawah dan kirim pesan kepada Pak Tiyo untuk meminta persetujuan.";return
+            }
+            code.value=pin.value=confirmation.value="";alert("PIN berhasil diperbarui. Silakan masuk kembali dengan PIN baru.");
+            finish(null);clear();const u=new URL(location.href);u.searchParams.delete("pin-reset");u.hash="";location.replace(u.href);
+          }catch(err){error.textContent=err.message||"Belum dapat diproses."}finally{for(const b of actions.querySelectorAll("button"))b.disabled=false}};
+          button("Ajukan permintaan reset",()=>run("request"));
+          button("Simpan PIN baru",()=>run("redeem"));
+          button("Kembali ke login",()=>{finish(null)});
+        }
         function setupForm() {
           setup = true;
           title.textContent = "Buat PIN Kunci Login";
@@ -234,9 +260,11 @@
             pin.placeholder = "PIN 6 angka";
             fields.append(pin);
             button("Masuk", null, "submit");
+            button("Lupa PIN", recoveryForm);
             pin.focus();
           }
           button("Batal", () => finish(null));
+          if(st.method==="pin"&&new URLSearchParams(location.search).get("pin-reset")==="1"&&/^[a-f0-9]{16}$/i.test(new URLSearchParams(location.hash.slice(1)).get("reset")||""))recoveryForm();
         } else {
           title.textContent = "Lindungi akun sebelum masuk " + moduleName;
           description.textContent = requirePin
