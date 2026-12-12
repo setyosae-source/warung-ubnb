@@ -114,7 +114,7 @@
         if(person.can_register!==false){
           if(!person.enrolled)button("Daftar biometrik wajah",()=>invite(person,"register"),"primary");
           else button("Ubah biometrik wajah",()=>invite(person,"replace"));
-          button(person.has_photo?"Ubah foto profil":"Ambil foto profil (opsional)",()=>invite(person,"profile"));
+          if(person.can_profile!==false)button(person.has_photo?"Ubah foto profil":"Ambil foto profil (opsional)",()=>invite(person,"profile"));
         }else{const p=document.createElement("p");p.className="ubaid-face-note";p.textContent="Pendaftaran membutuhkan orang tua atau wali dewasa yang login dan mendampingi.";details.append(p)}
         if(Array.isArray(status.family))button("Kembali ke daftar keluarga",renderFamily);
         else if(self&&status.can_manage)button("Cari jamaah lain",renderSearch);
