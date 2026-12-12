@@ -8,10 +8,12 @@
     lookupGeneration = 0,
     timer,
     busy = false;
+  const approvalParam=new URLSearchParams(location.search).get("pin-approval");
+  let pendingApproval=/^[a-f0-9]{32}$/.test(approvalParam||"")?approvalParam:null;
   const menu = document.createElement("section");
   menu.id = "ubnb-module-menu";
   menu.hidden = true;
-  menu.innerHTML = `<div class="ubnb-module-menu-card"><div class="module-welcome"><div><h1>Selamat Datang</h1><p>Pilih modul yang akan digunakan</p></div><p data-name></p></div><section class="module-account-tools" aria-label="Pengaturan akun"><button type="button" data-face hidden><i aria-hidden="true">⚙</i><span><b>Pengaturan Akun</b><small>Biometrik wajah &amp; foto profil</small></span><strong aria-hidden="true">›</strong></button></section><p data-status role="status"></p><div class="ubnb-module-options"><button type="button" data-database><i aria-hidden="true">🗂️</i><b>Database Perwira</b><span>Jamaah, sensus &amp; administrasi</span><strong>Masuk <span aria-hidden="true">›</span></strong></button><button type="button" data-ppg><i aria-hidden="true">📚</i><b>PPG Online</b><span>KBM, raport &amp; kehadiran</span><strong>Masuk <span aria-hidden="true">›</span></strong></button><button type="button" data-attendance hidden><i aria-hidden="true">📷</i><b>Absen Acara</b><span>Sesi absensi &amp; rekap UBAID</span><strong>Masuk <span aria-hidden="true">›</span></strong></button></div><div class="module-footer"><span>UBNB · Desa Perwira</span><button data-exit>Keluar akun</button></div></div>`;
+  menu.innerHTML = `<div class="ubnb-module-menu-card"><div class="module-welcome"><div><h1>Selamat Datang</h1><p>Pilih modul yang akan digunakan</p></div><p data-name></p></div><section class="module-account-tools" aria-label="Pengaturan akun"><button type="button" data-face hidden><i aria-hidden="true">⚙</i><span><b>Pengaturan Akun</b><small>Biometrik wajah &amp; foto profil</small></span><strong aria-hidden="true">›</strong></button><button type="button" data-pin-admin hidden>Kelola permintaan reset PIN <span aria-hidden="true">›</span></button></section><p data-status role="status"></p><div class="ubnb-module-options"><button type="button" data-database><i aria-hidden="true">🗂️</i><b>Database Perwira</b><span>Jamaah, sensus &amp; administrasi</span><strong>Masuk <span aria-hidden="true">›</span></strong></button><button type="button" data-ppg><i aria-hidden="true">📚</i><b>PPG Online</b><span>KBM, raport &amp; kehadiran</span><strong>Masuk <span aria-hidden="true">›</span></strong></button><button type="button" data-attendance hidden><i aria-hidden="true">📷</i><b>Absen Acara</b><span>Sesi absensi &amp; rekap UBAID</span><strong>Masuk <span aria-hidden="true">›</span></strong></button></div><div class="module-footer"><span>UBNB · Desa Perwira</span><button data-exit>Keluar akun</button></div></div>`;
   document.body.append(menu);
   const message = (text) =>
     (menu.querySelector("[data-status]").textContent = text);
@@ -26,10 +28,28 @@
     shortcut.hidden=true;shortcut.parentElement.classList.remove('has-attendance');
     const e=access.storedEntry();
     if(e?.verified&&access.identity)access.rpc("ubaid_attendance_v2",{p_action:"access",p_data:{}},{entry:e.entry}).then(d=>{if((d.pilot||d.ppg)&&!menu.hidden&&access.storedEntry()?.entry===e.entry){shortcut.hidden=false;shortcut.parentElement.classList.add('has-attendance')}}).catch(()=>{});
+    const pinAdmin=menu.querySelector("[data-pin-admin]");pinAdmin.hidden=true;
+    if(e?.verified&&access.identity)access.rpc("ubnb_pin_recovery",{p_action:"admin_status"},{entry:e.entry}).then(d=>{if(!menu.hidden&&access.storedEntry()?.entry===e.entry){if(d.admin){pinAdmin.hidden=false;if(pendingApproval)pinAdmin.click()}else if(pendingApproval){message("Tautan persetujuan hanya dapat dibuka oleh administrator UBNB.")}}}).catch(()=>{});
     document.documentElement.classList.remove("ppg54-lock-page");
     document.body.classList.remove("ppg54-lock-page");
   }
 
+  menu.querySelector("[data-pin-admin]").onclick=async()=>{
+    const entry=access.storedEntry();if(!entry?.verified)return;
+    const focusRef=pendingApproval;pendingApproval=null;
+    if(focusRef){const u=new URL(location.href);u.searchParams.delete("pin-approval");history.replaceState(history.state,"",u.href)}
+    const overlay=document.createElement("div");overlay.className="ubnb-module-lock ubaid-face-dialog";overlay.setAttribute("role","dialog");overlay.setAttribute("aria-modal","true");overlay.setAttribute("aria-label","Permintaan reset PIN");
+    const panel=document.createElement("div");panel.className="ubnb-module-card ubnb-recovery-admin";overlay.append(panel);document.body.append(overlay);
+    const title=document.createElement("h2");title.textContent="Permintaan Reset PIN";
+    const note=document.createElement("p");note.textContent="Verifikasi identitas jamaah terlebih dahulu. Berikan kode hanya kepada pemilik akun.";
+    const list=document.createElement("div"),error=document.createElement("p"),footer=document.createElement("div");error.setAttribute("role","alert");error.className="ubaid-face-error";footer.className="ubnb-module-actions";panel.append(title,note,list,error,footer);
+    let active=true,busy=false;const close=()=>{active=false;overlay.remove()};
+    function btn(label,fn,host=footer){const b=document.createElement("button");b.type="button";b.textContent=label;b.onclick=async()=>{if(busy||!active)return;try{busy=true;error.textContent="";await fn()}catch(e){error.textContent=e.message||"Belum dapat diproses."}finally{busy=false}};host.append(b);return b}
+    const call=(action,did=null)=>access.rpc("ubnb_pin_recovery",{p_action:action,p_did:did},{entry:entry.entry});
+    async function refresh(){const r=await call("list",focusRef);if(!active)return;list.replaceChildren();for(const q of r.requests||[]){const row=document.createElement("div");row.className="ubnb-recovery-row";const name=document.createElement("strong"),meta=document.createElement("p"),actions=document.createElement("div");name.textContent=q.nama;meta.textContent=q.kelompok_nama+" · "+(q.status==="issued"?"Kode sudah diterbitkan":"Menunggu verifikasi");actions.className="ubnb-module-actions";row.append(name,meta,actions);list.append(row);if(q.status==="pending"){btn("Terbitkan kode",async()=>{if(!confirm("Identitas "+q.nama+" sudah diperiksa dan disetujui?"))return;const d=await call("issue",q.request_ref);if(!active)return;row.replaceChildren(name,meta);meta.textContent="Kode satu kali pakai · berlaku 15 menit";const code=document.createElement("p");code.className="ubnb-reset-code";const resetLink="https://ubnb.pw/dashboard-kelompok.html?pin-reset=1#reset="+encodeURIComponent(d.code);code.textContent=resetLink;row.append(code);const tip=document.createElement("p");tip.textContent="Salin tautan sekarang dan kirim melalui WhatsApp pribadi kepada jamaah. Tautan tidak dapat ditampilkan ulang.";row.append(tip);btn("Salin link reset PIN",async()=>{await navigator.clipboard.writeText(resetLink);tip.textContent="Tautan disalin. Kirim kepada jamaah melalui WhatsApp."},row)},actions);btn("Tolak",async()=>{if(confirm("Tolak permintaan "+q.nama+"?")){await call("reject",q.request_ref);await refresh()}},actions)}}if(!list.children.length){const p=document.createElement("p");p.textContent="Belum ada permintaan reset PIN.";list.append(p)}}
+    btn("Perbarui daftar",refresh);btn("Tutup",close);overlay.addEventListener("keydown",e=>{if(e.key==="Escape")close()});
+    try{busy=true;await refresh()}catch(e){error.textContent=e.message||"Belum dapat memeriksa permintaan."}finally{busy=false}
+  };
   // Optional attendance biometrics: server resolves the verified account and rollout scope.
   const faceButton=menu.querySelector("[data-face]");
   let faceDialog=null, faceStatusUnavailable=false;
@@ -350,13 +370,13 @@
         if (n !== loginGeneration || !person) return;
         const entry = await access.gate("ppg", { initial: true });
         if (n !== loginGeneration || !entry) return;
-        if(await faceOnboarding() && n===loginGeneration) showModules();
+        if(await faceOnboarding({skip:!!pendingApproval}) && n===loginGeneration) showModules();
       } catch (e) { status.textContent = e.message; }
       finally { submit.disabled = !pick.value; }
     };
     if (new URLSearchParams(location.search).get("modules") === "1")
       try {
-        if (await access.resume()) {const skip=new URLSearchParams(location.search).get('face')==='skip';if(await faceOnboarding({skip}))showModules()}
+        if (await access.resume()) {const skip=new URLSearchParams(location.search).get('face')==='skip'||!!pendingApproval;if(await faceOnboarding({skip}))showModules()}
       } catch {
         access.clear();
       }
