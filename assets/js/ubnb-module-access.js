@@ -93,7 +93,7 @@
         }),
       );
   }
-  function gate(module, { requirePin = false, initial = false } = {}) {
+  function gate(module, { requirePin = false, initial = false, deferSetup = false, purpose = "" } = {}) {
     if (pending)
       return Promise.reject(
         Error("Selesaikan pemeriksaan kunci yang sedang terbuka."),
@@ -129,6 +129,14 @@
         if (e !== epoch) {
           finish(null);
           return;
+        }
+        // Existing server-side skip path is allowed only for an account with no configured lock.
+        // Protected actions continue to require verified entry.
+        if (!st.enabled && !requirePin && deferSetup) {
+          const result = await rpc("ppg_online_access", { p_module: module, p_action: "skip" });
+          if (e !== epoch || account !== selected?.token) return finish(null);
+          if (module === "ppg") saveEntry(result);
+          return finish(result);
         }
         dialog = document.createElement("div");
         dialog.className = "ubnb-module-lock";
@@ -195,11 +203,10 @@
         }
         function setupForm() {
           setup = true;
-          title.textContent = "Buat PIN Kunci Login";
-          description.textContent =
-            "Buat PIN 6 angka untuk melindungi akun " +
-            selected.name +
-            ". PIN yang sama dipakai untuk Database dan PPG Online.";
+          title.textContent = purpose === "face" ? "Buat PIN untuk Registrasi Biometrik" : "Buat PIN Kunci Login";
+          description.textContent = purpose === "face"
+            ? "Buat PIN 6 angka untuk melindungi registrasi biometrik wajah dan foto profil keluarga. PIN ini juga menjadi Kunci Login akun Anda."
+            : "Buat PIN 6 angka untuk melindungi akun " + selected.name + ". PIN yang sama dipakai untuk Database dan PPG Online.";
           fields.replaceChildren(pin, confirmation);
           pin.placeholder = "PIN 6 angka";
           pin.autocomplete = "new-password";
@@ -242,11 +249,8 @@
           });
         };
         if (st.enabled) {
-          title.textContent = "Masuk " + moduleName;
-          description.textContent =
-            "Akun " +
-            selected.name +
-            " sudah memiliki Kunci Login. Verifikasi untuk melanjutkan.";
+          title.textContent = purpose === "face" ? "Verifikasi PIN Registrasi Biometrik" : "Masuk " + moduleName;
+          description.textContent = purpose === "face" ? "Masukkan PIN Kunci Login untuk melindungi data biometrik wajah dan foto profil keluarga." : "Akun " + selected.name + " sudah memiliki Kunci Login. Verifikasi untuk melanjutkan.";
           if (st.method === "webauthn") {
             button("Verifikasi biometrik", async () => {
               try {
@@ -265,6 +269,8 @@
           }
           button("Batal", () => finish(null));
           if(st.method==="pin"&&new URLSearchParams(location.search).get("pin-reset")==="1"&&/^[a-f0-9]{16}$/i.test(new URLSearchParams(location.hash.slice(1)).get("reset")||""))recoveryForm();
+        } else if (purpose === "face" && requirePin) {
+          setupForm();
         } else {
           title.textContent = "Lindungi akun sebelum masuk " + moduleName;
           description.textContent = requirePin
