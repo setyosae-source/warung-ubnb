@@ -165,9 +165,9 @@
       }
       function render(){
         if(status.verified){if(Array.isArray(status.family))renderFamily();else renderPerson(status);return}
-        description.textContent="Verifikasi Kunci Login untuk memeriksa status dan mendaftarkan biometrik wajah serta foto profil. Anda juga dapat langsung melanjutkan tanpa registrasi.";
+        description.textContent="Untuk mengelola biometrik wajah dan foto profil keluarga, buat PIN Kunci Login jika belum memiliki, atau verifikasi PIN yang sudah ada.";
         details.replaceChildren();actions.replaceChildren();
-        button("Verifikasi Kunci Login",async()=>{overlay.remove();faceDialog=null;try{const entry=await access.gate("ppg",{requirePin:true,initial:true});if(!same()||!entry){close(true);return}status=await faceRpc();if(!same()){close(false);return}faceDialog=overlay;document.body.append(overlay);render()}catch(e){if(same()&&!closed){faceDialog=overlay;document.body.append(overlay)}throw e}});
+        button("Buat / verifikasi PIN",async()=>{overlay.remove();faceDialog=null;try{const entry=await access.gate("ppg",{requirePin:true,initial:true,purpose:"face"});if(!same()||!entry){close(true);return}status=await faceRpc();if(!same()){close(false);return}faceDialog=overlay;document.body.append(overlay);render()}catch(e){if(same()&&!closed){faceDialog=overlay;document.body.append(overlay)}throw e}});
         button("Lanjut ke pilihan modul",()=>close(true),"continue");
       }
       overlay.addEventListener("keydown",e=>{if(e.key==="Escape")close(true)});
@@ -185,7 +185,7 @@
     message("");
     const generation = loginGeneration;
     try {
-      const result = await access.gate("database");
+      const result = await access.gate("database",{deferSetup:true});
       if (!result || generation !== loginGeneration) return;
       const person = access.identity;
       if (result.profile?.ok) {
@@ -368,15 +368,15 @@
       try {
         const person = await access.select(pick.value);
         if (n !== loginGeneration || !person) return;
-        const entry = await access.gate("ppg", { initial: true });
+        const entry = await access.gate("ppg", { initial: true, deferSetup:true });
         if (n !== loginGeneration || !entry) return;
-        if(await faceOnboarding({skip:!!pendingApproval}) && n===loginGeneration) showModules();
+        if(await faceOnboarding({skip:!entry.verified||!!pendingApproval}) && n===loginGeneration) showModules();
       } catch (e) { status.textContent = e.message; }
       finally { submit.disabled = !pick.value; }
     };
     if (new URLSearchParams(location.search).get("modules") === "1")
       try {
-        if (await access.resume()) {const skip=new URLSearchParams(location.search).get('face')==='skip'||!!pendingApproval;if(await faceOnboarding({skip}))showModules()}
+        if (await access.resume()) {const skip=new URLSearchParams(location.search).get('face')==='skip'||!!pendingApproval||!access.storedEntry()?.verified;if(await faceOnboarding({skip}))showModules()}
       } catch {
         access.clear();
       }
