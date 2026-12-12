@@ -6,7 +6,7 @@ Deno.serve(async(req)=>{
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
  if(req.method!=='POST')return response(405,{ok:false,error:'Metode tidak valid'});
  if(req.headers.get('origin')!==origin)return response(403,{ok:false,error:'Akses tidak diizinkan'});
- let uploaded:string|undefined,committed=false;
+ let uploaded:string|undefined,committed=false,photoSkipped=false;
  const url=Deno.env.get('SUPABASE_URL'),key=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
  if(!url||!key)return response(503,{ok:false,error:'Layanan belum tersedia'});
  const auth={Authorization:'Bearer '+key,apikey:key};
@@ -33,9 +33,10 @@ Deno.serve(async(req)=>{
     const pic=Uint8Array.from(atob(d.photo),c=>c.charCodeAt(0));if(pic.length<100||pic.length>150000||pic[0]!==255||pic[1]!==216||pic[pic.length-2]!==255||pic[pic.length-1]!==217)return response(400,{ok:false,error:'Foto JPEG tidak valid'});
     const invitation=await rpc('open',token);if(invitation.status!=='invited'||(action==='submit_photo'&&invitation.purpose!=='profile')||(action==='submit'&&invitation.purpose!=='face'))return response(400,{ok:false,error:'Tautan telah digunakan'});
     if(invitation.guardian_required&&d.guardian_consent!=='yes')return response(400,{ok:false,error:'Persetujuan wali diperlukan'});
-    if(action==='submit'&&invitation.has_photo)return response(400,{ok:false,error:'Foto profil sudah tersedia; gunakan ubah foto profil'});
+    if(action==='submit'&&invitation.has_photo){photoSkipped=true;}else{
     uploaded='jamaah/ubaid-'+crypto.randomUUID()+'.jpg';const r=await fetch(url+'/storage/v1/object/'+bucket+'/'+uploaded,{method:'POST',headers:{...auth,'Content-Type':'image/jpeg','x-upsert':'false'},body:pic});if(!r.ok){uploaded=undefined;return response(503,{ok:false,error:'Foto tidak dapat disimpan'})}
     data.photo_path=uploaded;data.photo_consent='public-v1';data.guardian_consent=d.guardian_consent==='yes'?'yes':'no';
+    }
    }
   }else if(action==='people')data={query:String(d.query||'').slice(0,80)};
   else if(['invite','remove','photo','remove_photo'].includes(action))data={did:String(d.did||'').slice(0,128),confirm:d.confirm==='yes'?'yes':'no'};
@@ -43,6 +44,6 @@ Deno.serve(async(req)=>{
   const result=await rpc(action,token,data);committed=true;
   // Existing profile image is retained until the new profile is committed; legacy objects are not purged.
   
-  delete result.old_photo_path;delete result.photo_path;return response(200,result);
+  delete result.old_photo_path;delete result.photo_path;if(photoSkipped)result.photo_skipped=true;return response(200,result);
  }catch(e){if(uploaded&&!committed&&(e as {definitive?:boolean})?.definitive)await erase(uploaded);return response(400,{ok:false,error:e instanceof Error?e.message:'Permintaan tidak valid atau koneksi gagal'})}
 });
