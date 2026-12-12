@@ -11,7 +11,7 @@
   const menu = document.createElement("section");
   menu.id = "ubnb-module-menu";
   menu.hidden = true;
-  menu.innerHTML = `<div class="ubnb-module-menu-card"><div class="module-welcome"><div><h1>Selamat Datang</h1><p>Pilih modul yang akan digunakan</p></div><p data-name></p></div><div class="ubnb-module-options"><button data-database><i aria-hidden="true">🗂️</i><b>Database Perwira</b><span>Data jamaah dan pengurus, sensus, acara, absensi kegiatan, pernikahan, serta administrasi Desa Perwira.</span><em>Jamaah · Sensus · Acara · Absensi</em><strong>Masuk Database Perwira</strong></button><button data-ppg><i aria-hidden="true">📚</i><b>PPG Online</b><span>Program Pembinaan Generasi Penerus. Raport keluarga, kelas KBM, kurikulum, dan Chat Konsultasi.</span><em>Raport · KBM · Kehadiran · Kurikulum</em><strong>Masuk PPG Online</strong></button></div><p data-status role="status"></p><button type="button" data-face hidden style="margin:12px auto;padding:10px 16px;border:1px solid #537b66;border-radius:8px;background:white;color:#174c32;font-weight:700;cursor:pointer">Biometrik wajah & foto profil</button><div class="module-footer"><span>UBNB · Desa Perwira</span><button data-exit>Keluar akun</button></div></div>`;
+  menu.innerHTML = `<div class="ubnb-module-menu-card"><div class="module-welcome"><div><h1>Selamat Datang</h1><p>Pilih modul yang akan digunakan</p></div><p data-name></p></div><div class="ubnb-module-options"><button data-database><i aria-hidden="true">🗂️</i><b>Database Perwira</b><span>Data jamaah dan pengurus, sensus, acara, absensi kegiatan, pernikahan, serta administrasi Desa Perwira.</span><em>Jamaah · Sensus · Acara · Absensi</em><strong>Masuk Database Perwira</strong></button><button data-ppg><i aria-hidden="true">📚</i><b>PPG Online</b><span>Program Pembinaan Generasi Penerus. Raport keluarga, kelas KBM, kurikulum, dan Chat Konsultasi.</span><em>Raport · KBM · Kehadiran · Kurikulum</em><strong>Masuk PPG Online</strong></button></div><p data-status role="status"></p><button type="button" data-attendance hidden style="width:100%;margin:10px 0;padding:14px;background:#176b47;color:white;border:0;border-radius:10px;font:inherit;font-weight:700">📷 Absen Acara · UBAID</button><button type="button" data-face hidden style="margin:12px auto;padding:10px 16px;border:1px solid #537b66;border-radius:8px;background:white;color:#174c32;font-weight:700;cursor:pointer">Biometrik wajah & foto profil</button><div class="module-footer"><span>UBNB · Desa Perwira</span><button data-exit>Keluar akun</button></div></div>`;
   document.body.append(menu);
   const message = (text) =>
     (menu.querySelector("[data-status]").textContent = text);
@@ -22,6 +22,10 @@
       access.identity?.name || CU?.nama || "";
     message(faceStatusUnavailable?"Pemeriksaan status biometrik wajah belum berhasil. Anda dapat mencoba kembali atau melanjutkan ke modul.":"");
     menu.hidden = false;
+    const shortcut=menu.querySelector("[data-attendance]");
+    shortcut.hidden=true;
+    const e=access.storedEntry();
+    if(e?.verified&&access.identity)access.rpc("ubaid_attendance_v2",{p_action:"access",p_data:{}},{entry:e.entry}).then(d=>{if(d.pilot)shortcut.hidden=false}).catch(()=>{});
     document.documentElement.classList.remove("ppg54-lock-page");
     document.body.classList.remove("ppg54-lock-page");
   }
@@ -215,6 +219,7 @@
   window.ppgChoosePPG = openPPG;
   menu.querySelector("[data-database]").onclick = database;
   menu.querySelector("[data-ppg]").onclick = openPPG;
+  menu.querySelector("[data-attendance]").onclick=()=>location.assign("/absen-acara.html");
   async function logout() {
     ++loginGeneration;
     ++lookupGeneration;
@@ -257,7 +262,7 @@
     b.type = "button";
     b.textContent = "Pilihan modul";
     b.onclick = showModules;
-    bar.append(b);
+    bar.append(b); const e=access.storedEntry(); if(e?.verified)access.rpc("ubaid_attendance_v2",{p_action:"access",p_data:{}},{entry:e.entry}).then(d=>{if(!d.pilot)return;const a=document.createElement("button");a.className="btn";a.textContent="Absen Acara";a.onclick=()=>location.assign("/absen-acara.html");bar.append(a)}).catch(()=>{});
   }
   async function start() {
     const wrap = document.getElementById("login-wrap");
