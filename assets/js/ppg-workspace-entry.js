@@ -67,7 +67,7 @@
         details.append(chat);
         menu.append(details);
       }
-      const faceScript=document.createElement('script');faceScript.src='/assets/js/ubaid-ppg-shared.js?v=3';faceScript.onload=()=>enhance();document.head.append(faceScript);
+      const faceScript=document.createElement('script');faceScript.src='/assets/js/ubaid-ppg-shared.js?v=4';faceScript.onload=()=>enhance();document.head.append(faceScript);
       function enhance() {
         const faceHost=document.getElementById('ppg-page-dashboard');
         if(faceHost)window.UBAIDPPGShared?.install(faceHost);
