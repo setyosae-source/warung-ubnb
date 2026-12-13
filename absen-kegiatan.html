@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0f5f3a">
-<title>Absen Kegiatan · v97 Hybrid</title>
+<title>Absen Kegiatan · v98 Hybrid</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 *{box-sizing:border-box}
@@ -158,6 +158,9 @@ body.hybrid .status{margin:4px auto;padding:6px}body.hybrid .footer{display:none
  body.hybrid .findid,body.hybrid #hybridKeyToggle{min-height:32px}
  body.hybrid .manual-tools{margin:2px 0}
 }
+.register-face-link{display:block;text-align:center;width:fit-content;max-width:100%;margin:6px auto 0;padding:8px 14px;border:1px solid #93b9a1;border-radius:9px;background:#fff;color:#15543b;font-size:13px;font-weight:700;text-decoration:none;line-height:1.2}
+.register-face-link:hover,.register-face-link:focus-visible{background:#e6f4ea;outline-offset:2px}
+@media(max-width:760px) and (orientation:portrait){body.hybrid .register-face-link{font-size:12px;padding:5px 12px;margin:2px auto 0;min-height:30px;display:flex;align-items:center;justify-content:center}}
 </style></head>
 <body>
 <div class="shell">
@@ -195,6 +198,7 @@ body.hybrid .status{margin:4px auto;padding:6px}body.hybrid .footer{display:none
       </div>
 
       <div class="manual-tools"><button class="findid" id="findIdBtn">Lupa kode? Pilih nama</button><button id="hybridKeyToggle" type="button">Keypad</button></div>
+      <a class="register-face-link" id="registerFaceLink" href="/dashboard-kelompok.html?modules=1&amp;face=register" target="_blank" rel="noopener noreferrer">Daftar Biometrik Wajah</a>
 
       <div class="search-panel" id="searchPanel">
         <div class="search-head">
@@ -593,6 +597,7 @@ function useManualMode(){pauseForManual();}
 function useFaceMode(){if(!scanFirst)return;faceModeActive=true;manualPanel.hidden=false;facePanel.hidden=false;document.body.classList.add("hybrid");faceModeButton.hidden=true;if(!busy&&!code.length&&!el.actionModal.classList.contains("show")&&!el.searchPanel.classList.contains("show"))startFaceScan();else pauseForManual()}
 async function startFaceScan(){stopFaceScan();const id=faceScanRun;faceScanRetry.hidden=true;faceScanStatus.textContent='Menyiapkan kamera depan…';try{if(!navigator.mediaDevices?.getUserMedia)throw Error('Kamera tidak tersedia.');const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'user'},width:{ideal:1280},height:{ideal:720}},audio:false});if(id!==faceScanRun){stream.getTracks().forEach(t=>t.stop());return}if(stream.getVideoTracks().some(t=>t.getSettings?.().facingMode==='environment')){stream.getTracks().forEach(t=>t.stop());throw Error('Kamera depan tidak tersedia.')}faceStream=stream;faceVideo.srcObject=stream;await faceVideo.play();faceScanStatus.textContent='Menyiapkan model AI…';await prepFaceModels();if(id!==faceScanRun)return;faceScanStatus.textContent='Arahkan wajah ke kamera';runFaceScan(id,0,0)}catch(e){if(id!==faceScanRun)return;stopFaceScan();faceScanStatus.textContent='Kamera atau model AI belum siap. Coba ulangi atau pilih nama/kode.';faceScanRetry.hidden=false}}
 async function runFaceScan(id,misses,tries,waits=0){if(id!==faceScanRun||!faceStream)return;let delay=60;try{const sz=tries?320+(tries%2===0?96:0):misses%4===3?320:224;const faces=await faceapi.detectAllFaces(faceVideo,new faceapi.TinyFaceDetectorOptions({inputSize:sz,scoreThreshold:.5})).withFaceLandmarks(true).withFaceDescriptors();if(id!==faceScanRun)return;if(faces.length!==1||faces[0].detection.box.width<80){misses++;faceScanStatus.textContent=faces.length>1?'Satu wajah saja':faces.length===1?'Dekatkan wajah':'Arahkan wajah ke kamera';return}misses=0;faceScanStatus.textContent='Mencocokkan biometrik…';const j=await faceEventCall('event_scan',{descriptors:encodeFace(faces[0].descriptor)});if(id!==faceScanRun)return;waits=0;if(j.match&&j.person?.hadir_id){stopFaceScan();faceScanStatus.textContent='Biometrik dikenali. Pilih status kehadiran.';faceTone(true);openAction({...j.person,biometric:true});return}tries++;if(!j.available||j.empty||tries>=4){stopFaceScan();faceScanStatus.textContent=j.empty?'Belum ada biometrik peserta terdaftar.':!j.available?'Scan wajah belum aktif untuk acara ini.':'Biometrik belum cocok. Ulangi atau pilih nama/kode.';faceScanRetry.hidden=false;faceTone(false);return}faceScanStatus.textContent='Belum cocok, tatap kamera kembali…';delay=1300}catch(e){if(id===faceScanRun){if(String(e?.message||'').includes('Tunggu sebentar')&&waits<6){waits++;delay=1200+Math.random()*1400;faceScanStatus.textContent='Antrean scan sedang ramai. Mencoba kembali…';}else{stopFaceScan();faceScanStatus.textContent=String(e?.message||'').includes('Kapasitas scan')?'Kapasitas scan online terlampaui. Gunakan kode atau nama.':'Scan belum berhasil. Ulangi atau pilih nama/kode.';faceScanRetry.hidden=false;faceTone(false)}}}finally{if(id===faceScanRun&&faceStream)setTimeout(()=>runFaceScan(id,misses,tries,waits),delay)}}
+document.getElementById('registerFaceLink').addEventListener('click',()=>{if(faceModeActive){stopFaceScan();faceScanStatus.textContent='Setelah registrasi, kembali ke sini dan ulangi scan wajah.';faceScanRetry.hidden=false;}});
 document.getElementById('manualMode').onclick=useManualMode;faceModeButton.onclick=useFaceMode;faceScanRetry.onclick=()=>{if(busy||el.actionModal.classList.contains("show"))return;closeSearchPanel();clearCode();clearStatus();faceUnlock();startFaceScan()};window.addEventListener('pagehide',stopFaceScan);
 
 async function load(){
