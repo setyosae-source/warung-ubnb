@@ -2,8 +2,8 @@ const origin='https://ubnb.pw';
 const headers={'Content-Type':'application/json','Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'content-type','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store','Vary':'Origin'};
 const response=(status:number,payload:unknown)=>new Response(JSON.stringify(payload),{status,headers});
 const actions=new Set(['events','online_events','online_invite','online_invite_official','online_open','online_match','terminal_match','event_status','event_person_status','event_invite','event_terminal','event_scan','ppg_scan','ppg_list','ppg_open']);
-function vectors(base64:string,count:number){const bytes=Uint8Array.from(atob(base64.replace(/\s/g,'')),c=>c.charCodeAt(0));if(bytes.length!==count*512)throw Error('Dimensi sampel tidak valid');const view=new DataView(bytes.buffer);return Array.from({length:count},(_,j)=>{const v=Array.from({length:128},(_,i)=>view.getFloat32((j*128+i)*4,true));if(v.some(n=>!Number.isFinite(n)||Math.abs(n)>5)||v.reduce((n,x)=>n+x*x,0)<.01)throw Error('Sampel tidak valid');return v})}
-function robustScore(ds:number[]){const sorted=[...ds].sort((a,b)=>a-b),mean=sorted.reduce((a,b)=>a+b,0)/3;return mean<=.5?mean:(sorted[0]<=.43&&sorted[1]<=.47&&sorted[2]<=.80?sorted[1]:mean)}
+function vectors(base64:string,count?:number){const bytes=Uint8Array.from(atob(base64.replace(/\s/g,'')),c=>c.charCodeAt(0));if(count===undefined){if(![1536,2048].includes(bytes.length))throw Error('Dimensi template tidak valid');count=bytes.length/512;}if(bytes.length!==count*512)throw Error('Dimensi sampel tidak valid');const view=new DataView(bytes.buffer);return Array.from({length:count},(_,j)=>{const v=Array.from({length:128},(_,i)=>view.getFloat32((j*128+i)*4,true));if(v.some(n=>!Number.isFinite(n)||Math.abs(n)>5)||v.reduce((n,x)=>n+x*x,0)<.01)throw Error('Sampel tidak valid');return v})}
+function robustScore(ds:number[]){const sorted=[...ds].sort((a,b)=>a-b).slice(0,3),mean=sorted.reduce((a,b)=>a+b,0)/3;return mean<=.5?mean:(sorted[0]<=.43&&sorted[1]<=.47&&sorted[2]<=.80?sorted[1]:mean)}
 function distance(a:number[],b:number[]){return Math.sqrt(a.reduce((s,x,i)=>s+(x-b[i])**2,0))}
 function adaptiveTier(history:Array<{id:number|string;d:number;margin:number|null;probe:number[]}>,probeDistance:(a:number[],b:number[])=>number){
  const last=history[history.length-1];
@@ -43,7 +43,7 @@ Deno.serve(async(req)=>{
    if(typeof d.session!=='string'||d.session.length<1||d.session.length>128)return response(400,{ok:false,error:'Sesi kelas tidak valid'});
    const result=await rpc('gallery',{session:d.session});if(!result.ok)return response(403,{ok:false,error:result.error||'Akses ditolak'});
    const gallery=Array.isArray(result.gallery)?result.gallery:[];
-   const scores=gallery.map((p:{did:string;nama:string;role:string;template:string})=>({did:p.did,nama:p.nama,role:p.role,d:robustScore(vectors(p.template,3).map(t=>distance(probes![0],t)))})).sort((a:{d:number},b:{d:number})=>a.d-b.d);
+   const scores=gallery.map((p:{did:string;nama:string;role:string;template:string})=>({did:p.did,nama:p.nama,role:p.role,d:robustScore(vectors(p.template).map(t=>distance(probes![0],t)))})).sort((a:{d:number},b:{d:number})=>a.d-b.d);
    const best=scores[0],second=scores[1],match=!!best&&best.d<=.5&&(!second||second.d-best.d>=.07);
    if(!match)return response(200,{ok:true,match:false,empty:!gallery.length});
    const marked=await rpc('mark',{session:d.session,did:best.did,role:best.role});if(!marked.ok)return response(403,{ok:false,error:marked.error||'Absensi gagal'});
@@ -52,7 +52,7 @@ Deno.serve(async(req)=>{
   if(action.startsWith('event_')){const ed={code:String(d.code||'').slice(0,4),confirm:String(d.confirm||'').slice(0,16),operator:typeof d.operator==='string'?d.operator.slice(0,512):'',selected:typeof d.selected==='string'?d.selected.slice(0,64):'',entry:typeof d.entry==='string'?d.entry.slice(0,64):''};const rr=await fetch(url+'/rest/v1/rpc/ubaid_face_event_entry_service',{method:'POST',headers:{Authorization:'Bearer '+key,apikey:key,'Content-Type':'application/json'},body:JSON.stringify({p_action:action,p_token:token,p_data:ed})});const result=await rr.json();if(!rr.ok)return response(400,{ok:false,error:result.code==='P0001'?String(result.message).slice(0,160):'Permintaan tidak berhasil'});if(action==='event_scan'){
     if(!result.available)return response(200,{ok:true,available:false,match:false});
     const gallery=Array.isArray(result.gallery)?result.gallery:[];
-    const people=gallery.map((p:{did?:string;hadir_id:number|null;nama:string;kelompok:string;status_hadir:string;template:string})=>({did:p.did,hadir_id:p.hadir_id,nama:p.nama,kelompok:p.kelompok,status_hadir:p.status_hadir,templates:vectors(p.template,3)}));
+    const people=gallery.map((p:{did?:string;hadir_id:number|null;nama:string;kelompok:string;status_hadir:string;template:string})=>({did:p.did,hadir_id:p.hadir_id,nama:p.nama,kelompok:p.kelompok,status_hadir:p.status_hadir,templates:vectors(p.template)}));
     const history=probes!.map(probe=>{const ranks=people.map((p:{hadir_id:number;templates:number[][];nama:string;kelompok:string;status_hadir:string})=>({p,d:robustScore(p.templates.map(t=>distance(probe,t)))})).sort((a:{d:number},b:{d:number})=>a.d-b.d);const best=ranks[0],second=ranks[1];return best?{id:best.p.did??best.p.hadir_id,d:best.d,margin:second?second.d-best.d:null,probe,person:best.p}:null}).filter((x):x is NonNullable<typeof x>=>x!==null);
     const tier=history.length===probes!.length?adaptiveTier(history,distance):0,best=history.at(-1)?.person,match=!!best&&tier>0;
     if(!match)return response(200,{ok:true,available:true,match:false,empty:!gallery.length});
@@ -64,8 +64,9 @@ Deno.serve(async(req)=>{
   if(!probes)return response(200,j);
   // The gallery exists solely inside the service response; never send templates to browsers.
   const gallery=Array.isArray(j.gallery)?j.gallery:[];
-  const scores=gallery.map((p:{nama:string;kelompok:string;did:string;template:string})=>{const templates=vectors(p.template,3);const ds=probes!.map(v=>robustScore(templates.map(t=>distance(v,t))));return {nama:p.nama,kelompok:p.kelompok,did:p.did,d:Math.max(...ds)}}).sort((a:{d:number},b:{d:number})=>a.d-b.d);
+  const scores=gallery.map((p:{nama:string;kelompok:string;did:string;template:string})=>{const templates=vectors(p.template);const ds=probes!.map(v=>robustScore(templates.map(t=>distance(v,t))));return {nama:p.nama,kelompok:p.kelompok,did:p.did,d:Math.max(...ds)}}).sort((a:{d:number},b:{d:number})=>a.d-b.d);
   const best=scores[0],second=scores[1],match=!!best&&best.d<=.5&&(!second||second.d-best.d>=.07);
   let receipt=null,officialResult=null;if(match&&action==='online_match'&&j.record_required){const rr=await fetch(url+'/rest/v1/rpc/ubaid_face_match_pilot_service',{method:'POST',headers:{Authorization:'Bearer '+key,apikey:key,'Content-Type':'application/json'},body:JSON.stringify({p_action:'online_record',p_token:token,p_data:{nonce:j.nonce,gps_ok:gpsOk?'yes':'no',...(j.official&&gps?{gps}:{})}})});const recorded=await rr.json();if(!rr.ok||!recorded.ok)return response(400,{ok:false,error:'Verifikasi cocok tetapi hasil uji belum disimpan'});receipt=recorded.receipt;officialResult=recorded.official_result||null}return response(200,{ok:true,match,empty:!gallery.length,remaining:j.remaining, ...(match?{nama:best.nama,kelompok:best.kelompok,did:best.did}:{}),receipt,official_result:officialResult,pilot:!j.official});
  }catch{return response(400,{ok:false,error:'Permintaan tidak valid atau pemrosesan gagal'})}
 });
+

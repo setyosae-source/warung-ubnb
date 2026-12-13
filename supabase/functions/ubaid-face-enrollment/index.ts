@@ -23,9 +23,9 @@ Deno.serve(async(req)=>{
   }
   if(action==='submit'||action==='submit_photo'){
    if(action==='submit'){
-   if(!['pilot-adult-v1','family-guardian-v1'].includes(d.consent)||d.model!=='face-api-0.22.2-128-f32le'||typeof d.template!=='string'||!/^[A-Za-z0-9+/]{2048}$/.test(d.template))return response(400,{ok:false,error:'Sampel tidak valid'});
-   const bytes=Uint8Array.from(atob(d.template),c=>c.charCodeAt(0));if(bytes.length!==1536)return response(400,{ok:false,error:'Sampel tidak valid'});
-   const view=new DataView(bytes.buffer);for(let j=0;j<3;j++){let norm=0;for(let i=0;i<128;i++){const n=view.getFloat32((j*128+i)*4,true);if(!Number.isFinite(n)||Math.abs(n)>5)return response(400,{ok:false,error:'Sampel tidak valid'});norm+=n*n}if(norm<.01||norm>100)return response(400,{ok:false,error:'Sampel tidak valid'})}
+   if(!['pilot-adult-v1','family-guardian-v1'].includes(d.consent)||d.model!=='face-api-0.22.2-128-f32le'||typeof d.template!=='string'||![2048,2732].includes(d.template.length)||!/^[A-Za-z0-9+/]+={0,2}$/.test(d.template))return response(400,{ok:false,error:'Sampel tidak valid'});
+   const bytes=Uint8Array.from(atob(d.template),c=>c.charCodeAt(0));if(![1536,2048].includes(bytes.length))return response(400,{ok:false,error:'Sampel tidak valid'});
+   const view=new DataView(bytes.buffer);for(let j=0;j<bytes.length/512;j++){let norm=0;for(let i=0;i<128;i++){const n=view.getFloat32((j*128+i)*4,true);if(!Number.isFinite(n)||Math.abs(n)>5)return response(400,{ok:false,error:'Sampel tidak valid'});norm+=n*n}if(norm<.01||norm>100)return response(400,{ok:false,error:'Sampel tidak valid'})}
    data={consent:d.consent,model:d.model,template:d.template};
    }else if(!d.photo||d.photo_consent!=='public-v1')return response(400,{ok:false,error:'Persetujuan foto profil diperlukan'});
    if(d.photo!==undefined&&d.photo!==''){
@@ -47,3 +47,4 @@ Deno.serve(async(req)=>{
   delete result.old_photo_path;delete result.photo_path;if(photoSkipped)result.photo_skipped=true;return response(200,result);
  }catch(e){if(uploaded&&!committed&&(e as {definitive?:boolean})?.definitive)await erase(uploaded);return response(400,{ok:false,error:e instanceof Error?e.message:'Permintaan tidak valid atau koneksi gagal'})}
 });
+
