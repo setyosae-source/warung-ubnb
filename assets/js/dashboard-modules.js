@@ -301,6 +301,7 @@
     bar.append(b); const e=access.storedEntry(); if(e?.verified)access.rpc("ubaid_attendance_v2",{p_action:"access",p_data:{}},{entry:e.entry}).then(d=>{if(!d.pilot&&!d.ppg)return;const a=document.createElement("button");a.className="btn";a.textContent="Absen Acara";a.onclick=()=>location.assign("/absen-acara.html");bar.append(a)}).catch(()=>{});
   }
   async function start() {
+    const explicitFaceRequest=new URLSearchParams(location.search).get('face')==='register';
     const wrap = document.getElementById("login-wrap");
     wrap.style.display = "flex";
     document.getElementById("app").style.display = "none";
@@ -370,13 +371,13 @@
         if (n !== loginGeneration || !person) return;
         const entry = await access.gate("ppg", { initial: true, deferSetup:true });
         if (n !== loginGeneration || !entry) return;
-        if(await faceOnboarding({skip:!entry.verified||!!pendingApproval}) && n===loginGeneration) showModules();
+        if(await faceOnboarding({skip:(!entry.verified&&!explicitFaceRequest)||!!pendingApproval}) && n===loginGeneration) showModules();
       } catch (e) { status.textContent = e.message; }
       finally { submit.disabled = !pick.value; }
     };
     if (new URLSearchParams(location.search).get("modules") === "1")
       try {
-        if (await access.resume()) {const skip=new URLSearchParams(location.search).get('face')==='skip'||!!pendingApproval||!access.storedEntry()?.verified;if(await faceOnboarding({skip}))showModules()}
+        if (await access.resume()) {const skip=new URLSearchParams(location.search).get('face')==='skip'||!!pendingApproval||(!access.storedEntry()?.verified&&!explicitFaceRequest);if(await faceOnboarding({skip}))showModules()}
       } catch {
         access.clear();
       }
