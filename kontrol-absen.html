@@ -125,7 +125,7 @@ button,input,select{font:inherit}
       <select id="eventSelect" onchange="changeEvent()"></select>
       <input id="search" placeholder="Cari nama / KK..." oninput="render()">
       <button class="btn-light" onclick="refreshNow()">↻ Refresh</button>
-      <button class="btn-blue" onclick="openTerminal()">🖥 Terminal</button>
+      <button class="btn-blue" id="terminalButton" onclick="openTerminal()">🖥 Terminal</button>
       <button class="btn-light" onclick="shareControl()">🔗 Bagikan</button>
       <button class="btn-dark" onclick="openDashboard()">← Dashboard</button>
     </div>
@@ -181,6 +181,7 @@ try{
 let snapshot=null,events=[],rows=[],selectedId=null,refreshing=false,lastHadirIds=new Set(),genderMap=new Map(),guestRowsByEvent=new Map();
 const params=new URLSearchParams(location.search);
 const requestedId=Number(params.get('kegiatan')||0)||null;
+const sharedMode=params.has('kegiatan');
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function fmtDate(d){
@@ -217,6 +218,7 @@ function eventScore(k){
 }
 
 async function ensureGenderMap(){
+  if(sharedMode)return;
   const dids=[...new Set((snapshot?.hadir||[]).map(h=>String(h.jamaah_did||'')).filter(Boolean))]
     .filter(d=>!genderMap.has(d));
   if(!dids.length)return;
@@ -360,17 +362,19 @@ async function loadEventGuests(){
   })));
 }
 async function refreshNow(){
-  if(refreshing||!token)return;
+  if(refreshing||(!sharedMode&&!token))return;
   refreshing=true;
   setLive('Sync',true);
   try{
-    const {data,error}=await sb.rpc('dk_attendance_snapshot',{p_token:token});
+    const {data,error}=sharedMode
+      ?await sb.rpc('dk_public_attendance_control',{p_kegiatan_id:requestedId})
+      :await sb.rpc('dk_attendance_snapshot',{p_token:token});
     if(error)throw error;
     if(!data||data.ok!==true)throw new Error(data?.error||'Sesi pengurus tidak valid');
     snapshot=data;
     await ensureGenderMap();
     buildEventOptions();
-    await loadEventGuests();
+    if(!sharedMode)await loadEventGuests();
     document.getElementById('main').style.display='';
     document.getElementById('error').style.display='none';
     render();
@@ -378,7 +382,7 @@ async function refreshNow(){
     setLive('Live',true);
   }catch(e){
     setLive('Koneksi bermasalah',false);
-    if(/sesi|session|token/i.test(String(e?.message||e)))showError(e.message||String(e));
+    if(sharedMode||!snapshot||/sesi|session|token/i.test(String(e?.message||e)))showError(e.message||String(e));
   }finally{refreshing=false}
 }
 function openTerminal(){
@@ -411,12 +415,17 @@ async function shareControl(){
     prompt('Salin link Kontrol Absen:',link);
   }
 }
-if(!token){
-  setLive('Mengarahkan ke login pengurus…',false);
-  location.replace(dashboardLoginUrl());
+if(sharedMode){
+  document.getElementById('terminalButton').hidden=true;
+  document.getElementById('eventSelect').disabled=true;
+  document.getElementById('search').placeholder='Cari nama…';
+  if(!Number.isSafeInteger(requestedId)||requestedId<=0){showError('Tautan kontrol acara tidak lengkap.');setLive('Tautan tidak valid',false);}
+  else{refreshNow();setInterval(refreshNow,3000);}
+}else if(token){
+  refreshNow();setInterval(refreshNow,3000);
 }else{
-  refreshNow();
-  setInterval(refreshNow,3000);
+  setLive('Pilih tautan acara',false);
+  showError('Buka tautan kontrol yang dibagikan untuk acara tertentu, atau pilih acara melalui Dashboard Kelompok.');
 }
 </script>
 </body>
