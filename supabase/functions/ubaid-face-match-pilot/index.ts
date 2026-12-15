@@ -26,15 +26,15 @@ Deno.serve(async(req)=>{
  if(req.method!=='POST')return response(405,{ok:false,error:'Metode tidak valid'});
  if(req.headers.get('origin')!==origin)return response(403,{ok:false,error:'Akses tidak diizinkan'});
  try{
-  if(Number(req.headers.get('content-length')||0)>8192)return response(413,{ok:false,error:'Data terlalu besar'});
-  const raw=await req.text();if(raw.length>8192)return response(413,{ok:false,error:'Data terlalu besar'});
+  if(Number(req.headers.get('content-length')||0)>16000)return response(413,{ok:false,error:'Data terlalu besar'});
+  const raw=await req.text();if(raw.length>16000)return response(413,{ok:false,error:'Data terlalu besar'});
   const body=JSON.parse(raw);if(!body||typeof body!=='object'||!actions.has(body.action)||typeof body.token!=='string'||body.token.length<16||body.token.length>512||!body.data||typeof body.data!=='object'||Array.isArray(body.data))return response(400,{ok:false,error:'Permintaan tidak valid'});
   const privateDiag=body.action==='event_diag'; const action=privateDiag?'event_scan':body.action,token=body.token,d=body.data;
   if(privateDiag&&(Date.now()>diagExpires||typeof d.diag!=='string'||!/^[a-f0-9]{64}$/.test(d.diag)||await sha256Hex(d.diag)!==diagHash||await sha256Hex(token)!==diagEventHash))return response(403,{ok:false,error:'Tautan diagnostik tidak berlaku'});let data:Record<string,string>={};let probes:number[][]|undefined;let gpsOk=false;let gps:Record<string,number>|undefined;
   if(action==='online_invite'||action==='online_invite_official')data={did:String(d.did||'').slice(0,128),event_id:String(d.event_id||'').slice(0,18),confirm:String(d.confirm||'').slice(0,16)};
+  const gen2Requested=action==='event_scan'&&!privateDiag&&d.gen2==='yes';if(!gen2Requested&&raw.length>8192)return response(413,{ok:false,error:'Data terlalu besar'});
   if(action==='terminal_match'||action==='online_match'||action==='event_scan'||action==='ppg_scan'){
-   if(typeof d.descriptors!=='string'||!(action==='event_scan'?[684,1368,2048]:[684,1368]).includes(d.descriptors.length))return response(400,{ok:false,error:'Sampel tidak valid'});
-   probes=vectors(d.descriptors,d.descriptors.length===684?1:d.descriptors.length===1368?2:3);if(action!=='event_scan'&&probes.length===2&&distance(probes[0],probes[1])>.55)return response(400,{ok:false,error:'Sampel tidak konsisten'});
+   if(gen2Requested){if(![3,5,10,15].includes(d.count)||typeof d.descriptors!=='string')return response(400,{ok:false,error:'Sampel tidak valid'});probes=vectors(d.descriptors,d.count)}else{if(typeof d.descriptors!=='string'||!(action==='event_scan'?[684,1368,2048]:[684,1368]).includes(d.descriptors.length))return response(400,{ok:false,error:'Sampel tidak valid'});probes=vectors(d.descriptors,d.descriptors.length===684?1:d.descriptors.length===1368?2:3);}if(action!=='event_scan'&&probes.length===2&&distance(probes[0],probes[1])>.55)return response(400,{ok:false,error:'Sampel tidak konsisten'});
    if(action==='event_scan'||action==='ppg_scan'){if(action==='ppg_scan'&&probes.length!==1)return response(400,{ok:false,error:'Sampel tidak valid'})}else if(action==='terminal_match')data={event_id:String(d.event_id||'').slice(0,18)};else {const g=d.gps;gpsOk=!!g&&typeof g.lat==='number'&&Number.isFinite(g.lat)&&Math.abs(g.lat)<=90&&typeof g.lng==='number'&&Number.isFinite(g.lng)&&Math.abs(g.lng)<=180&&typeof g.accuracy==='number'&&Number.isFinite(g.accuracy)&&g.accuracy>=0;if(gpsOk)gps={lat:g.lat,lng:g.lng,accuracy:g.accuracy};data={gps_ok:gpsOk?'yes':'no'}};
   }
   const url=Deno.env.get('SUPABASE_URL'),key=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
@@ -52,11 +52,28 @@ Deno.serve(async(req)=>{
    const marked=await rpc('mark',{session:d.session,did:best.did,role:best.role});if(!marked.ok)return response(403,{ok:false,error:marked.error||'Absensi gagal'});
    return response(200,{ok:true,match:true,nama:marked.nama,role:marked.role,already:!!marked.already,review:!!marked.review});
   }
-  if(action.startsWith('event_')){const ed={code:String(d.code||'').slice(0,4),confirm:String(d.confirm||'').slice(0,16),operator:typeof d.operator==='string'?d.operator.slice(0,512):'',selected:typeof d.selected==='string'?d.selected.slice(0,64):'',entry:typeof d.entry==='string'?d.entry.slice(0,64):''};const rr=await fetch(url+'/rest/v1/rpc/ubaid_face_event_entry_service',{method:'POST',headers:{Authorization:'Bearer '+key,apikey:key,'Content-Type':'application/json'},body:JSON.stringify({p_action:action,p_token:token,p_data:ed})});const result=await rr.json();if(!rr.ok)return response(400,{ok:false,error:result.code==='P0001'?String(result.message).slice(0,160):'Permintaan tidak berhasil'});if(action==='event_scan'){
+  if(action.startsWith('event_')){const ed={code:String(d.code||'').slice(0,4),confirm:String(d.confirm||'').slice(0,16),operator:typeof d.operator==='string'?d.operator.slice(0,512):'',selected:typeof d.selected==='string'?d.selected.slice(0,64):'',entry:typeof d.entry==='string'?d.entry.slice(0,64):'',gen2:gen2Requested?'yes':'no'};const rr=await fetch(url+'/rest/v1/rpc/ubaid_face_event_entry_service',{method:'POST',headers:{Authorization:'Bearer '+key,apikey:key,'Content-Type':'application/json'},body:JSON.stringify({p_action:action,p_token:token,p_data:ed})});const result=await rr.json();if(!rr.ok)return response(400,{ok:false,error:result.code==='P0001'?String(result.message).slice(0,160):'Permintaan tidak berhasil'});if(action==='event_scan'){
     if(!result.available)return response(200,{ok:true,available:false,match:false});
     const gallery=Array.isArray(result.gallery)?result.gallery:[];
+    if(result.gen2_required&&!gen2Requested&&!privateDiag)return response(200,{ok:true,available:true,match:false,client_update:true});
+    if(gen2Requested&&!result.gen2_required)return response(200,{ok:true,available:true,match:false,client_update:true});
     const people=gallery.map((p:{did?:string;hadir_id:number|null;nama:string;kelompok:string;status_hadir:string;template:string})=>({did:p.did,hadir_id:p.hadir_id,nama:p.nama,kelompok:p.kelompok,status_hadir:p.status_hadir,templates:vectors(p.template)}));
     const diagnosticRanks:Array<Array<{did:string|null;score:number}>>=[];
+    if(gen2Requested&&result.gen2_required){
+      const n=probes!.length,avg=(a:number[])=>a.reduce((x,y)=>x+y,0)/a.length;
+      const candidates=people.map((p:any,i:number)=>{const g=typeof gallery[i].gen2_template==='string'?vectors(gallery[i].gen2_template,40):null;return {p,isGen2:!!g,ds:probes!.map(v=>g?robustScore([0,10,20,30].map(k=>avg(g.slice(k,k+10).map(t=>distance(v,t))))):robustScore(p.templates.map((t:number[])=>distance(v,t))))}});
+      if(candidates.length<2)return response(200,{ok:true,available:true,match:false,empty:!candidates.length});
+      const ranked=candidates.map(c=>({...c,score:avg(c.ds)})).sort((a,b)=>a.score-b.score),best=ranked[0],second=ranked[1],margin=second.score-best.score;
+      const frameRanks=probes!.map((_v,i)=>{const r=candidates.map(c=>({did:c.p.did,score:c.ds[i]})).sort((a,b)=>a.score-b.score);return {did:r[0].did,score:r[0].score,margin:r[1].score-r[0].score}});
+      const votes=frameRanks.filter(x=>x.did===best.p.did).length,distinct:number[]=[];
+      frameRanks.forEach((r,i)=>{if(r.did===best.p.did&&r.score<=.5&&r.margin>=.07&&distinct.every(j=>{const d=distance(probes![i],probes![j]);return d>=.005&&d<=.35}))distinct.push(i)});
+      const confirmed=best.score<=.5&&margin>=.07&&votes>=Math.ceil(n*.8)&&frameRanks.slice(-3).every(r=>r.did===best.p.did)&&distinct.length>=3;
+      if(!confirmed)return response(200,{ok:true,available:true,match:false,empty:false,gen2:true});
+      if(!best.isGen2)return response(200,{ok:true,available:true,match:false,needs_update:true});
+      const person=best.p;
+      if(!person.hadir_id){const add=await fetch(url+'/rest/v1/rpc/ubaid_face_event_entry_service',{method:'POST',headers:{Authorization:'Bearer '+key,apikey:key,'Content-Type':'application/json'},body:JSON.stringify({p_action:'event_register_match',p_token:token,p_data:{did:person.did}})});const saved=await add.json();if(!add.ok||!saved.ok||!saved.person?.hadir_id)return response(400,{ok:false,error:'Peserta belum dapat ditambahkan'});return response(200,{ok:true,available:true,match:true,gen2:true,person:saved.person});}
+      return response(200,{ok:true,available:true,match:true,gen2:true,person:{hadir_id:person.hadir_id,nama:person.nama,kelompok:person.kelompok,status_hadir:person.status_hadir}});
+    }
     const history=probes!.map(probe=>{const ranks=people.map((p:{hadir_id:number;templates:number[][];nama:string;kelompok:string;status_hadir:string})=>({p,d:robustScore(p.templates.map(t=>distance(probe,t)))})).sort((a:{d:number},b:{d:number})=>a.d-b.d);if(privateDiag)diagnosticRanks.push(ranks.slice(0,2).map((x:{p:{did?:string};d:number})=>({did:x.p.did??null,score:Math.round(x.d*1000)/1000})));const best=ranks[0],second=ranks[1];return best?{id:best.p.did??best.p.hadir_id,d:best.d,margin:second?second.d-best.d:null,probe,person:best.p}:null}).filter((x):x is NonNullable<typeof x>=>x!==null);
     const tier=history.length===probes!.length?adaptiveTier(history,distance):0,best=history.at(-1)?.person,match=!!best&&tier>0;
     if(privateDiag){
