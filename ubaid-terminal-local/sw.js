@@ -1,4 +1,4 @@
-const CACHE='ubaid-terminal-local-v19';
+const CACHE='ubaid-terminal-local-v20';
 const root='/ubaid-terminal-local/';
 const FACE='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODEL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights/';
