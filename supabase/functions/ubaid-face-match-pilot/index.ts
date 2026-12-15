@@ -55,7 +55,15 @@ Deno.serve(async(req)=>{
     const people=gallery.map((p:{did?:string;hadir_id:number|null;nama:string;kelompok:string;status_hadir:string;template:string})=>({did:p.did,hadir_id:p.hadir_id,nama:p.nama,kelompok:p.kelompok,status_hadir:p.status_hadir,templates:vectors(p.template)}));
     const history=probes!.map(probe=>{const ranks=people.map((p:{hadir_id:number;templates:number[][];nama:string;kelompok:string;status_hadir:string})=>({p,d:robustScore(p.templates.map(t=>distance(probe,t)))})).sort((a:{d:number},b:{d:number})=>a.d-b.d);const best=ranks[0],second=ranks[1];return best?{id:best.p.did??best.p.hadir_id,d:best.d,margin:second?second.d-best.d:null,probe,person:best.p}:null}).filter((x):x is NonNullable<typeof x>=>x!==null);
     const tier=history.length===probes!.length?adaptiveTier(history,distance):0,best=history.at(-1)?.person,match=!!best&&tier>0;
-    if(!match)return response(200,{ok:true,available:true,match:false,empty:!gallery.length});
+    if(!match){
+      const last=history.at(-1);
+      const same=!!last&&history.every(x=>x.id===last.id);
+      const distanceBand=!last?'empty':last.d<=.50?'normal':last.d<=.52?'near':last.d<=.55?'relaxed':'over_limit';
+      const marginBand=!last||last.margin===null?'unavailable':last.margin<.07?'ambiguous':last.margin<.10?'narrow':last.margin<.12?'moderate':'clear';
+      const frameBand=history.length<2?'one_frame':history.some((x,i)=>history.slice(0,i).some(y=>distance(x.probe,y.probe)>.35))?'inconsistent':history.some((x,i)=>history.slice(0,i).some(y=>distance(x.probe,y.probe)<.005))?'too_similar':'distinct';
+      console.info('UBAID_EVENT_SCAN_DIAG '+JSON.stringify({outcome:'no_match',distanceBand,marginBand,frameBand,sameCandidate:same,frames:history.length}));
+      return response(200,{ok:true,available:true,match:false,empty:!gallery.length});
+    }
     if(!best.hadir_id){if(!best.did)return response(400,{ok:false,error:'Identitas peserta tidak tersedia'});const add=await fetch(url+'/rest/v1/rpc/ubaid_face_event_entry_service',{method:'POST',headers:{Authorization:'Bearer '+key,apikey:key,'Content-Type':'application/json'},body:JSON.stringify({p_action:'event_register_match',p_token:token,p_data:{did:best.did}})});const saved=await add.json();if(!add.ok||!saved.ok||!saved.person?.hadir_id)return response(400,{ok:false,error:'Wajah dikenali, tetapi peserta belum dapat ditambahkan'});return response(200,{ok:true,available:true,match:true,tier,person:saved.person});}
     return response(200,{ok:true,available:true,match:true,tier,person:{hadir_id:best.hadir_id,nama:best.nama,kelompok:best.kelompok,status_hadir:best.status_hadir}});
    }return response(result.ok?200:403,result)}
