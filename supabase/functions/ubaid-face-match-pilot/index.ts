@@ -1,7 +1,9 @@
 const origin='https://ubnb.pw';
 const headers={'Content-Type':'application/json','Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'content-type','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store','Vary':'Origin'};
 const response=(status:number,payload:unknown)=>new Response(JSON.stringify(payload),{status,headers});
-const actions=new Set(['events','online_events','online_invite','online_invite_official','online_open','online_match','terminal_match','event_status','event_person_status','event_invite','event_terminal','event_scan','ppg_scan','ppg_list','ppg_open']);
+const actions=new Set(['events','online_events','online_invite','online_invite_official','online_open','online_match','terminal_match','event_status','event_person_status','event_invite','event_terminal','event_scan','event_diag','ppg_scan','ppg_list','ppg_open']);
+const diagHash="976f3338127a3fa8d02f77d5490fa8facfa4723d8b3d1218ce8133aa89ab05f9",diagEventHash="5db23bd376a849a4ac5383f627785dd24b008d07bb5fb7ce5242f127671c8b49",diagExpires=1797337268890;
+async function sha256Hex(s:string){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),x=>x.toString(16).padStart(2,'0')).join('')}
 function vectors(base64:string,count?:number){const bytes=Uint8Array.from(atob(base64.replace(/\s/g,'')),c=>c.charCodeAt(0));if(count===undefined){if(![1536,2048].includes(bytes.length))throw Error('Dimensi template tidak valid');count=bytes.length/512;}if(bytes.length!==count*512)throw Error('Dimensi sampel tidak valid');const view=new DataView(bytes.buffer);return Array.from({length:count},(_,j)=>{const v=Array.from({length:128},(_,i)=>view.getFloat32((j*128+i)*4,true));if(v.some(n=>!Number.isFinite(n)||Math.abs(n)>5)||v.reduce((n,x)=>n+x*x,0)<.01)throw Error('Sampel tidak valid');return v})}
 function robustScore(ds:number[]){const sorted=[...ds].sort((a,b)=>a-b).slice(0,3),mean=sorted.reduce((a,b)=>a+b,0)/3;return mean<=.5?mean:(sorted[0]<=.43&&sorted[1]<=.47&&sorted[2]<=.80?sorted[1]:mean)}
 function distance(a:number[],b:number[]){return Math.sqrt(a.reduce((s,x,i)=>s+(x-b[i])**2,0))}
@@ -27,7 +29,8 @@ Deno.serve(async(req)=>{
   if(Number(req.headers.get('content-length')||0)>8192)return response(413,{ok:false,error:'Data terlalu besar'});
   const raw=await req.text();if(raw.length>8192)return response(413,{ok:false,error:'Data terlalu besar'});
   const body=JSON.parse(raw);if(!body||typeof body!=='object'||!actions.has(body.action)||typeof body.token!=='string'||body.token.length<16||body.token.length>512||!body.data||typeof body.data!=='object'||Array.isArray(body.data))return response(400,{ok:false,error:'Permintaan tidak valid'});
-  const action=body.action,token=body.token,d=body.data;let data:Record<string,string>={};let probes:number[][]|undefined;let gpsOk=false;let gps:Record<string,number>|undefined;
+  const privateDiag=body.action==='event_diag'; const action=privateDiag?'event_scan':body.action,token=body.token,d=body.data;
+  if(privateDiag&&(Date.now()>diagExpires||typeof d.diag!=='string'||!/^[a-f0-9]{64}$/.test(d.diag)||await sha256Hex(d.diag)!==diagHash||await sha256Hex(token)!==diagEventHash))return response(403,{ok:false,error:'Tautan diagnostik tidak berlaku'});let data:Record<string,string>={};let probes:number[][]|undefined;let gpsOk=false;let gps:Record<string,number>|undefined;
   if(action==='online_invite'||action==='online_invite_official')data={did:String(d.did||'').slice(0,128),event_id:String(d.event_id||'').slice(0,18),confirm:String(d.confirm||'').slice(0,16)};
   if(action==='terminal_match'||action==='online_match'||action==='event_scan'||action==='ppg_scan'){
    if(typeof d.descriptors!=='string'||!(action==='event_scan'?[684,1368,2048]:[684,1368]).includes(d.descriptors.length))return response(400,{ok:false,error:'Sampel tidak valid'});
@@ -53,8 +56,14 @@ Deno.serve(async(req)=>{
     if(!result.available)return response(200,{ok:true,available:false,match:false});
     const gallery=Array.isArray(result.gallery)?result.gallery:[];
     const people=gallery.map((p:{did?:string;hadir_id:number|null;nama:string;kelompok:string;status_hadir:string;template:string})=>({did:p.did,hadir_id:p.hadir_id,nama:p.nama,kelompok:p.kelompok,status_hadir:p.status_hadir,templates:vectors(p.template)}));
-    const history=probes!.map(probe=>{const ranks=people.map((p:{hadir_id:number;templates:number[][];nama:string;kelompok:string;status_hadir:string})=>({p,d:robustScore(p.templates.map(t=>distance(probe,t)))})).sort((a:{d:number},b:{d:number})=>a.d-b.d);const best=ranks[0],second=ranks[1];return best?{id:best.p.did??best.p.hadir_id,d:best.d,margin:second?second.d-best.d:null,probe,person:best.p}:null}).filter((x):x is NonNullable<typeof x>=>x!==null);
+    const diagnosticRanks:Array<Array<{did:string|null;score:number}>>=[];
+    const history=probes!.map(probe=>{const ranks=people.map((p:{hadir_id:number;templates:number[][];nama:string;kelompok:string;status_hadir:string})=>({p,d:robustScore(p.templates.map(t=>distance(probe,t)))})).sort((a:{d:number},b:{d:number})=>a.d-b.d);if(privateDiag)diagnosticRanks.push(ranks.slice(0,2).map((x:{p:{did?:string};d:number})=>({did:x.p.did??null,score:Math.round(x.d*1000)/1000})));const best=ranks[0],second=ranks[1];return best?{id:best.p.did??best.p.hadir_id,d:best.d,margin:second?second.d-best.d:null,probe,person:best.p}:null}).filter((x):x is NonNullable<typeof x>=>x!==null);
     const tier=history.length===probes!.length?adaptiveTier(history,distance):0,best=history.at(-1)?.person,match=!!best&&tier>0;
+    if(privateDiag){
+      if(!result.available||!gallery.length||history.length!==3)return response(400,{ok:false,error:'Diagnostik memerlukan tiga pemindaian dan galeri aktif'});
+      console.info('UBAID_PRIVATE_DIAG '+JSON.stringify({session:diagHash.slice(0,12),frames:diagnosticRanks,tier:match?tier:0}));
+      return response(200,{ok:true,diagnostic:true,frames:history.length});
+    }
     if(!match){
       const last=history.at(-1);
       const same=!!last&&history.every(x=>x.id===last.id);
