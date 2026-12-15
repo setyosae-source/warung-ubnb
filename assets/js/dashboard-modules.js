@@ -110,10 +110,10 @@
         details.replaceChildren();actions.replaceChildren();error.textContent="";
         description.textContent=person.nama+" · "+(person.kelompok||person.kelompok_nama||"");
         for(const [label,done,positive,negative] of [["Biometrik wajah (wajib)",person.enrolled,"Terdaftar","Belum terdaftar"],["Foto profil (opsional)",person.has_photo,"Tersedia","Belum tersedia"]]){const row=document.createElement("div");row.className="ubaid-face-status";const name=document.createElement("span"),badge=document.createElement("span");name.textContent=label;badge.className="ubaid-face-badge "+(done?"is-ready":"is-pending");badge.textContent=done?positive:negative;row.append(name,badge);details.append(row)}
-        const note=document.createElement("p");note.className="ubaid-face-note";note.textContent="Biometrik wajah wajib dilengkapi untuk absensi UBAID, dengan persetujuan peserta. Foto profil opsional. Metode absensi lain tetap tersedia selama uji coba.";details.append(note);
+        const note=document.createElement("p");note.className="ubaid-face-note";note.textContent="Biometrik wajah wajib dilengkapi untuk absensi UBAID, dengan persetujuan peserta. Foto profil opsional. Metode absensi lain tetap tersedia selama uji coba.";details.append(note);if(person.needs_update){const update=document.createElement("p");update.className="ubaid-face-note";update.style.color="#8c5a09";update.textContent="Untuk meningkatkan akurasi pembacaan biometrik, perlu dilakukan update pengambilan biometrik terbaru.";details.append(update)}
         if(person.can_register!==false){
           if(!person.enrolled)button("Daftar biometrik wajah",()=>invite(person,"register"),"primary");
-          else button("Ubah biometrik wajah",()=>invite(person,"replace"));
+          else button(person.needs_update?"Perbarui biometrik wajah (Gen2)":"Ubah biometrik wajah",()=>invite(person,"replace"),person.needs_update?"primary":undefined);
           if(person.can_profile!==false)button(person.has_photo?"Ubah foto profil":"Ambil foto profil (opsional)",()=>invite(person,"profile"));
         }else{const p=document.createElement("p");p.className="ubaid-face-note";p.textContent="Pendaftaran membutuhkan orang tua atau wali dewasa yang login dan mendampingi.";details.append(p)}
         if(Array.isArray(status.family))button("Kembali ke daftar keluarga",renderFamily);
@@ -125,7 +125,7 @@
         title.textContent="Kelengkapan Data Keluarga";details.replaceChildren();actions.replaceChildren();error.textContent="";
         const family=status.family||[];
         description.textContent=(status.kelompok||"")+" · "+family.filter(p=>p.enrolled).length+" dari "+family.length+" biometrik terdaftar";
-        const guide=document.createElement("p");guide.className="ubaid-face-note";guide.textContent="Biometrik wajah wajib · Foto profil opsional. Ketuk kolom untuk menambah atau mengubah data.";details.append(guide);
+        const guide=document.createElement("p");guide.className="ubaid-face-note";guide.textContent="Biometrik wajah wajib · Foto profil opsional. Ketuk kolom untuk menambah atau mengubah data.";details.append(guide);if(family.some(p=>p.needs_update)){const notice=document.createElement("p");notice.className="ubaid-face-note";notice.style.color="#8c5a09";notice.textContent="Untuk meningkatkan akurasi pembacaan biometrik, perlu dilakukan update pengambilan biometrik terbaru.";details.append(notice)}
         const table=document.createElement("table");table.className="ubaid-family-table";
         const head=document.createElement("thead"),hr=document.createElement("tr");
         for(const label of ["No.","Nama","Biometrik","Foto profil"]){const th=document.createElement("th");th.scope="col";th.textContent=label;hr.append(th)}
@@ -133,9 +133,9 @@
         const body=document.createElement("tbody");
         function cellAction(person,kind){
           const cell=document.createElement("td"),done=kind==="face"?person.enrolled:person.has_photo;
-          const b=document.createElement("button");b.type="button";b.className="ubaid-family-action "+(done?"is-ready":"is-pending");
-          const state=document.createElement("span");state.textContent=done?(kind==="face"?"Terdaftar":"Ada"):"Belum";
-          const action=document.createElement("strong");action.textContent=done?"Ubah":"Tambah";
+          const needsUpdate=kind==="face"&&person.needs_update===true;const b=document.createElement("button");b.type="button";b.className="ubaid-family-action "+(done&&!needsUpdate?"is-ready":"is-pending");
+          const state=document.createElement("span");state.textContent=needsUpdate?"Gen1":done?(kind==="face"?(person.gen2_ready?"Gen2":"Terdaftar"):"Ada"):"Belum";
+          const action=document.createElement("strong");action.textContent=needsUpdate?"Perbarui":done?"Ubah":"Tambah";
           b.append(state,action);
           b.setAttribute("aria-label",(done?"Ubah ":"Tambahkan ")+(kind==="face"?"biometrik wajah":"foto profil")+" "+person.nama);
           b.onclick=async()=>{if(working||!same())return;error.textContent="";if(person.can_register===false){error.textContent="Pendaftaran "+person.nama+" membutuhkan orang tua atau wali dewasa yang login dan mendampingi.";return}try{await invite(person,kind==="face"?(done?"replace":"register"):"profile")}catch(e){error.textContent=e.message||"Belum dapat diproses.";working=false;for(const x of card.querySelectorAll("button"))x.disabled=false}};
