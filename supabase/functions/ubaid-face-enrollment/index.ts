@@ -13,8 +13,8 @@ Deno.serve(async(req)=>{
  async function erase(path:string){if(!/^jamaah\/ubaid-[a-f0-9-]{36}\.jpg$/.test(path))return;try{await fetch(url+'/storage/v1/object/'+bucket,{method:'DELETE',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({prefixes:[path]})})}catch{}}
  async function rpc(action:string,token:string,data:Record<string,string>={}){const r=await fetch(url+'/rest/v1/rpc/ubaid_face_enrollment_service',{method:'POST',headers:{...auth,'Content-Type':'application/json'},body:JSON.stringify({p_action:action,p_token:token,p_data:data})});const j=await r.json();if(!r.ok)throw Object.assign(new Error(j.code==='P0001'?String(j.message).slice(0,160):'Permintaan tidak berhasil'),{definitive:true});return j}
  try{
-  const length=Number(req.headers.get('content-length')||0);if(length>210000)return response(413,{ok:false,error:'Data terlalu besar'});
-  const raw=await req.text();if(raw.length>210000)return response(413,{ok:false,error:'Data terlalu besar'});
+  const length=Number(req.headers.get('content-length')||0);if(length>245000)return response(413,{ok:false,error:'Data terlalu besar'});
+  const raw=await req.text();if(raw.length>245000)return response(413,{ok:false,error:'Data terlalu besar'});
   const body=JSON.parse(raw);if(!body||typeof body!=='object'||!actions.has(body.action)||typeof body.token!=='string'||body.token.length<16||body.token.length>512||!body.data||typeof body.data!=='object'||Array.isArray(body.data))return response(400,{ok:false,error:'Permintaan tidak valid'});
   const action=body.action,token=body.token,d=body.data;let data:Record<string,string>={};
   if(action==='dashboard_face'){
@@ -27,6 +27,13 @@ Deno.serve(async(req)=>{
    const bytes=Uint8Array.from(atob(d.template),c=>c.charCodeAt(0));if(![1536,2048].includes(bytes.length))return response(400,{ok:false,error:'Sampel tidak valid'});
    const view=new DataView(bytes.buffer);for(let j=0;j<bytes.length/512;j++){let norm=0;for(let i=0;i<128;i++){const n=view.getFloat32((j*128+i)*4,true);if(!Number.isFinite(n)||Math.abs(n)>5)return response(400,{ok:false,error:'Sampel tidak valid'});norm+=n*n}if(norm<.01||norm>100)return response(400,{ok:false,error:'Sampel tidak valid'})}
    data={consent:d.consent,model:d.model,template:d.template};
+   if(d.gen2_template!==undefined){
+    if(typeof d.gen2_template!=='string'||d.gen2_template.length!==27308||!/^[A-Za-z0-9+/]+={0,2}$/.test(d.gen2_template))return response(400,{ok:false,error:'Sampel Gen2 tidak valid'});
+    const g=Uint8Array.from(atob(d.gen2_template),c=>c.charCodeAt(0));if(g.length!==20480||bytes.length!==2048)return response(400,{ok:false,error:'Empat tahap Gen2 diperlukan'});
+    const gd=new DataView(g.buffer);for(let j=0;j<40;j++){let norm=0;for(let i=0;i<128;i++){const n=gd.getFloat32((j*128+i)*4,true);if(!Number.isFinite(n)||Math.abs(n)>5)return response(400,{ok:false,error:'Sampel Gen2 tidak valid'});norm+=n*n}if(norm<.01||norm>100)return response(400,{ok:false,error:'Sampel Gen2 tidak valid'})}
+    for(const [j,k] of [0,20,30,10].entries()){for(let i=0;i<512;i++)if(bytes[j*512+i]!==g[k*512+i])return response(400,{ok:false,error:'Sampel Gen2 tidak konsisten'});}
+    data.gen2_template=d.gen2_template;
+   }
    }else if(!d.photo||d.photo_consent!=='public-v1')return response(400,{ok:false,error:'Persetujuan foto profil diperlukan'});
    if(d.photo!==undefined&&d.photo!==''){
     if(d.photo_consent!=='public-v1'||typeof d.photo!=='string'||d.photo.length>200000||!/^[A-Za-z0-9+/]+={0,2}$/.test(d.photo))return response(400,{ok:false,error:'Foto profil tidak valid'});
