@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0f5f3a">
-<title>Absen Online UBAID · v102</title>
+<title>Absen Online UBAID · v103</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 *{box-sizing:border-box}
@@ -230,6 +230,21 @@ body.hybrid .codebox,.codebox{height:44px;width:49px;font-size:24px}
 #attendanceLog{padding:10px;margin-top:8px}.log-heading h2{font-size:16px}.log-stat strong{font-size:22px}
 #logList{max-height:310px}
 }
+</style><style>
+#logList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;align-items:start;border-top:0;padding:1px;max-height:420px}
+.log-group{min-width:0;border:1px solid #dbe6df;border-radius:11px;overflow:hidden;background:#fff}
+.log-group[data-gender="unknown"]{grid-column:1/-1}
+.log-group-head{padding:8px 10px;background:#eff7f2;border-bottom:1px solid #e0eae3;display:flex;flex-wrap:wrap;align-items:center;gap:4px 7px;justify-content:space-between}
+.log-group[data-gender="P"] .log-group-head{background:#f3eff8;border-color:#e6deef}
+.log-group[data-gender="unknown"] .log-group-head{background:#f4f5f4}
+.log-group-head h3{font-size:14px;margin:0;line-height:1.3;color:#244b36}
+.log-group[data-gender="P"] .log-group-head h3{color:#5a4376}
+.log-group-count{font-size:11px;color:#536e5d;font-weight:650;white-space:nowrap}
+.log-group-rows{padding:0 9px}
+.log-group-rows .log-row{padding:9px 0}
+.log-group-rows .log-empty{font-size:12px;padding:13px 4px}
+#logList>.log-empty{grid-column:1/-1}
+@media(max-width:760px){#logList{grid-template-columns:1fr;max-height:390px;gap:7px}.log-group-head h3{font-size:13px}.log-group-count{font-size:11px}}
 </style></head>
 <body>
 <div class="shell">
@@ -701,11 +716,25 @@ const logUI={panel:document.getElementById('attendanceLog'),list:document.getEle
 let logRows=[],logFilter='all',logRefreshing=false,logPending=false,logReady=false,logKey='',logTimer=null;
 const logTime=t=>{if(!t)return 'Waktu tidak tercatat';try{return new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(t)).replace('.',':')+' WIB'}catch{return 'Waktu tidak tercatat'}};
 function renderAttendanceLog(){
- const rows=logRows.filter(r=>logFilter==='all'||r.status===logFilter);
- const key=JSON.stringify([logFilter,rows]);if(logKey===key)return;logKey=key;
+ const key=JSON.stringify([logFilter,logRows,logReady]);if(logKey===key)return;logKey=key;
  const previousScroll=logUI.list.scrollTop;const fragment=document.createDocumentFragment();
- if(!rows.length){const p=document.createElement('div');p.className='log-empty';p.textContent=logReady?(logFilter==='all'?'Belum ada catatan hadir atau izin.':logFilter==='hadir'?'Belum ada peserta hadir.':'Belum ada peserta izin.'):'Memuat catatan kehadiran…';fragment.append(p)}
- for(const r of rows){const row=document.createElement('div');row.className='log-row';const info=document.createElement('div'),name=document.createElement('div'),time=document.createElement('div');name.className='log-name';name.textContent=r.nama||'—';time.className='log-time';time.textContent=logTime(r.recorded_at);info.append(name,time);const badges=document.createElement('div');badges.className='log-badges';const status=document.createElement('span');status.className='log-badge'+(r.status==='izin'?' is-izin':'');status.textContent=r.status==='izin'?'Izin':'Hadir';badges.append(status);if(r.guest){const b=document.createElement('span');b.className='log-badge is-guest';b.textContent='Tamu';badges.append(b)}row.append(info,badges);fragment.append(row)}
+ if(!logReady){const p=document.createElement('div');p.className='log-empty';p.textContent='Memuat catatan kehadiran…';fragment.append(p)}
+ else{
+  const genderOf=r=>r.gender==='L'?'L':r.gender==='P'?'P':'unknown';
+  for(const spec of [{key:'L',label:'Laki-laki'},{key:'P',label:'Perempuan'},{key:'unknown',label:'Jenis kelamin belum tercatat'}]){
+   const all=logRows.filter(r=>genderOf(r)===spec.key);
+   if(spec.key==='unknown'&&!all.length)continue;
+   const rows=all.filter(r=>logFilter==='all'||r.status===logFilter);
+   const group=document.createElement('section');group.className='log-group';group.dataset.gender=spec.key;
+   const head=document.createElement('div');head.className='log-group-head';
+   const label=document.createElement('h3');label.textContent=spec.label;
+   const count=document.createElement('span');count.className='log-group-count';count.textContent=all.filter(r=>r.status==='hadir').length+' Hadir · '+all.filter(r=>r.status==='izin').length+' Izin';head.append(label,count);
+   const groupBody=document.createElement('div');groupBody.className='log-group-rows';
+   if(!rows.length){const p=document.createElement('div');p.className='log-empty';p.textContent=logFilter==='all'?'Belum ada catatan.':logFilter==='hadir'?'Belum ada peserta hadir.':'Belum ada peserta izin.';groupBody.append(p)}
+   for(const r of rows){const row=document.createElement('div');row.className='log-row';const info=document.createElement('div'),name=document.createElement('div'),time=document.createElement('div');name.className='log-name';name.textContent=r.nama||'—';time.className='log-time';time.textContent=logTime(r.recorded_at);info.append(name,time);const badges=document.createElement('div');badges.className='log-badges';const status=document.createElement('span');status.className='log-badge'+(r.status==='izin'?' is-izin':'');status.textContent=r.status==='izin'?'Izin':'Hadir';badges.append(status);if(r.guest){const b=document.createElement('span');b.className='log-badge is-guest';b.textContent='Tamu';badges.append(b)}row.append(info,badges);groupBody.append(row)}
+   group.append(head,groupBody);fragment.append(group);
+  }
+ }
  logUI.list.replaceChildren(fragment);logUI.list.scrollTop=previousScroll;
 }
 async function refreshAttendanceLog(force=false){
