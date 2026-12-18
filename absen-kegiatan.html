@@ -197,7 +197,7 @@ body.hybrid .status{margin:4px auto;padding:6px}body.hybrid .footer{display:none
         <button class="key alt" id="clearBtn">Hapus</button><button class="key" data-digit="0">0</button><button class="key back" id="backBtn">⌫</button>
       </div>
 
-      <div class="manual-tools"><button class="findid" id="findIdBtn">Lupa kode? Pilih nama</button><button id="hybridKeyToggle" type="button">Keypad</button></div>
+      <div class="manual-tools"><button class="findid" id="findIdBtn">Lupa kode? Pilih nama</button><button id="hybridKeyToggle" type="button">Keypad</button><button id="guestCheckinButton" class="findid" type="button">Absen Tamu</button></div>
       <a class="register-face-link" id="registerFaceLink" href="/dashboard-kelompok.html?modules=1&amp;face=register" target="_blank" rel="noopener noreferrer">Daftar Biometrik Wajah</a>
 
       <div class="search-panel" id="searchPanel">
@@ -628,8 +628,8 @@ async function load(){
     if(!data?.ok)throw new Error(data?.error||'Kegiatan tidak ditemukan');
     eventData=data.kegiatan||null;
     const daftar=Array.isArray(data.daftar)?data.daftar:[];
-    totalCount=daftar.length;
-    hadirCount=daftar.filter(x=>x.status_hadir==='hadir').length;
+    totalCount=daftar.length+Number(data.guest_stats?.total||0);
+    hadirCount=daftar.filter(x=>x.status_hadir==='hadir').length+Number(data.guest_stats?.hadir||0);
     renderEvent();
     renderCode();
     try{const f=await faceEventCall('event_status');faceOnlineAvailable=!!(f.available&&f.online);faceGen2=f.gen2===true;scanFirst=faceOnlineAvailable&&f.scan_first===true;if(scanFirst&&el.area.style.display!=='none')useFaceMode();}catch{}
@@ -646,7 +646,7 @@ el.clear.onclick=clearCode;
 el.back.onclick=backspace;
 
 document.addEventListener('keydown',e=>{
-  if(e.target?.matches?.('input,textarea')||el.searchPanel.classList.contains('show')||el.actionModal.classList.contains('show'))return;
+  if(document.getElementById('guestCheckinDialog')?.open||e.target?.matches?.('input,textarea')||el.searchPanel.classList.contains('show')||el.actionModal.classList.contains('show'))return;
   if(/^[0-9]$/.test(e.key))tapDigit(e.key);
   else if(e.key==='Backspace')backspace();
   else if(e.key==='Escape')clearCode();
@@ -694,5 +694,48 @@ el.reason.addEventListener('keydown',e=>{
 
 load();
 </script>
-</body>
+<style>
+#guestCheckinDialog{box-sizing:border-box;width:min(92vw,420px);max-height:88dvh;overflow:auto;border:1px solid #c8dfd1;border-radius:16px;padding:20px;color:#183b2a;background:#fff;font:16px system-ui}
+#guestCheckinDialog::backdrop{background:#102821b5}
+#guestCheckinDialog h2{font-size:21px;margin:0 0 6px}#guestCheckinDialog p{font-size:13px;color:#54665c;margin:0 0 14px}
+#guestCheckinDialog label{display:block;font-weight:650;margin:12px 0 5px}
+#guestCheckinDialog input,#guestCheckinDialog select{box-sizing:border-box;width:100%;padding:10px;border:1px solid #b8cdbf;border-radius:8px;font:16px system-ui;color:#193b29;background:white}
+#guestCheckinDialog .guest-actions{display:flex;gap:8px;margin-top:16px}#guestCheckinDialog button{flex:1;border:1px solid #bdd2c4;border-radius:9px;padding:10px;font:700 14px system-ui;color:#135b39;background:#eff7f1}
+#guestCheckinDialog button[type=submit]{background:#17663f;color:white;border-color:#17663f}#guestCheckinDialog button:disabled{opacity:.6}
+#guestCheckinMessage{min-height:20px;margin-top:10px;font-size:13px;color:#835218}
+#guestCheckinButton{white-space:nowrap;cursor:pointer}
+</style>
+<dialog id="guestCheckinDialog"><form id="guestCheckinForm"><h2>Absen Tamu</h2><p>Untuk tamu yang belum memiliki kode absen. Kehadiran dicatat pada acara ini.</p><label for="guestCheckinName">Nama lengkap</label><input id="guestCheckinName" maxlength="150" minlength="2" autocomplete="off" required placeholder="Masukkan nama tamu"><label for="guestCheckinGender">Jenis kelamin</label><select id="guestCheckinGender" required><option value="">Pilih jenis kelamin</option><option value="L">Laki-laki</option><option value="P">Perempuan</option></select><div id="guestCheckinMessage" role="status" aria-live="polite"></div><div class="guest-actions"><button id="guestCheckinCancel" type="button">Tutup</button><button id="guestCheckinSubmit" type="submit">Catat Hadir</button></div></form></dialog><script>
+(()=>{
+ const $g=id=>document.getElementById(id),d=$g('guestCheckinDialog'),form=$g('guestCheckinForm'),name=$g('guestCheckinName'),gender=$g('guestCheckinGender'),msg=$g('guestCheckinMessage'),submit=$g('guestCheckinSubmit'),cancel=$g('guestCheckinCancel');
+ let saving=false,requestId='',signature='',resumeFace=null;
+ $g('guestCheckinButton').onclick=()=>{
+  if(busy||!eventData||eventData.status!=='aktif'||!eventData.mode?.includes('online')||el.actionModal.classList.contains('show'))return;
+  pauseForManual();closeSearchPanel();clearCode();
+  form.reset();msg.textContent='';submit.disabled=false;requestId='';signature='';d.showModal();name.focus();
+ };
+ cancel.onclick=()=>{if(!saving)d.close()};
+ d.addEventListener('cancel',e=>{if(saving)e.preventDefault()});
+ d.addEventListener('close',()=>{if(faceModeActive&&!busy)startFaceScan();});
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();if(saving)return;
+  const n=name.value.trim().replace(/\s+/g,' '),g=gender.value;
+  if(n.length<2||!['L','P'].includes(g)){msg.textContent='Isi nama lengkap dan jenis kelamin.';return}
+  if(signature!==n+'|'+g){requestId=crypto.randomUUID();signature=n+'|'+g}
+  saving=true;submit.disabled=cancel.disabled=name.disabled=gender.disabled=true;msg.textContent='Memeriksa lokasi perangkat…';
+  try{
+   const gps=await getGps();
+   msg.textContent='Menyimpan kehadiran…';
+   const {data,error}=await sb.rpc('dk_guest_checkin',{p_token:token,p_name:n,p_gender:g,p_source:'online',p_request_id:requestId,p_gps:gps});
+   if(error||!data?.ok)throw new Error(data?.error||'Kehadiran belum dapat dikonfirmasi. Coba lagi.');
+   if(data.stats){totalCount=data.stats.total;hadirCount=data.stats.hadir;updateStats()}setStatus(data.already?'Tamu sudah absen.':'Kehadiran tamu berhasil tercatat.','ok');
+   msg.textContent=data.already?'Nama ini sudah tercatat hadir.':'Berhasil! '+n+' tercatat hadir sebagai tamu.';
+   requestId='';signature='';form.reset();submit.disabled=true;
+  }catch(err){msg.textContent=err.message||'Koneksi bermasalah. Coba lagi.';submit.disabled=false}
+  finally{saving=false;cancel.disabled=name.disabled=gender.disabled=false}
+ });
+ name.addEventListener('input',()=>{if(!saving)submit.disabled=false});
+ gender.addEventListener('change',()=>{if(!saving)submit.disabled=false});
+})();
+</script></body>
 </html>

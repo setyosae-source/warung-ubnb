@@ -144,9 +144,9 @@ button,input,select{font:inherit}
 
     <section class="stats">
       <div class="stat blue"><div class="v" id="sTotal">0</div><div class="l">Total Peserta</div></div>
-      <div class="stat green"><div class="v" id="sHadir">0</div><div class="l">Sudah Absen</div></div>
+      <div class="stat green"><div class="v" id="sHadir">0</div><div class="l">Sudah Absen</div><small id="sGuest" style="display:block;font-size:11px;margin-top:3px">Tamu: 0</small></div>
       <div class="stat red"><div class="v" id="sBelum">0</div><div class="l">Belum Absen</div></div>
-      <div class="stat amber"><div class="v" id="sPct">0%</div><div class="l">Kehadiran</div><div class="progress"><i id="bar"></i></div></div>
+      <div class="stat amber"><div class="v" id="sPct">0%</div><div class="l">Kehadiran jamaah</div><div class="progress"><i id="bar"></i></div></div>
     </section>
 
     <section class="grid">
@@ -178,7 +178,7 @@ try{
   }
 }catch(_e){}
 
-let snapshot=null,events=[],rows=[],selectedId=null,refreshing=false,lastHadirIds=new Set(),genderMap=new Map(),guestRowsByEvent=new Map();
+let snapshot=null,events=[],rows=[],selectedId=null,refreshing=false,lastHadirIds=new Set(),genderMap=new Map();
 const params=new URLSearchParams(location.search);
 const requestedId=Number(params.get('kegiatan')||0)||null;
 const sharedMode=params.has('kegiatan');
@@ -238,9 +238,10 @@ function genderOf(h){
 }
 function renderHadirGrouped(hadir){
   if(!hadir.length)return '<div class="empty">Belum ada yang absen.</div>';
-  const male=hadir.filter(h=>genderOf(h)==='L');
-  const female=hadir.filter(h=>genderOf(h)==='P');
-  const unknown=hadir.filter(h=>!genderOf(h));
+  const guests=hadir.filter(h=>h.guest===true);
+  const male=hadir.filter(h=>!h.guest&&genderOf(h)==='L');
+  const female=hadir.filter(h=>!h.guest&&genderOf(h)==='P');
+  const unknown=hadir.filter(h=>!h.guest&&!genderOf(h));
   let html='';
   if(male.length){
     html+='<div class="section-label male">👨 Laki-laki · '+male.length+' orang</div>';
@@ -254,6 +255,7 @@ function renderHadirGrouped(hadir){
     html+='<div class="section-label">Data gender belum lengkap · '+unknown.length+' orang</div>';
     html+=unknown.map((r,i)=>rowHtml(r,i,true)).join('');
   }
+  if(guests.length){html+='<div class="section-label">Tamu · '+guests.length+' orang</div>';html+=guests.map((r,i)=>rowHtml(r,i,true)).join('');}
   return html;
 }
 
@@ -301,7 +303,7 @@ function statusBadge(r){
   return '<span class="status tidak">BELUM</span>';
 }
 function viaText(r){
-  if(r.guest)return 'Tamu';
+  if(r.guest)return 'Tamu · '+(r.input_via==='terminal'?'Terminal':r.input_via==='online'?'Online':'Manual');
   if(r.input_via==='terminal_id'||r.input_by==='terminal-id')return '🖥 Terminal';
   if(r.input_via==='online')return '🌐 Online';
   if(r.input_via==='manual')return '✍ Manual';
@@ -324,7 +326,7 @@ function render(){
   const k=events.find(x=>Number(x.id)===Number(selectedId));
   if(!k)return;
   const q=(document.getElementById('search').value||'').trim().toLowerCase();
-  const all=[...(snapshot.hadir||[]).filter(h=>Number(h.kegiatan_id)===Number(selectedId)),...(guestRowsByEvent.get(Number(selectedId))||[])];
+  const all=[...(snapshot.hadir||[]).filter(h=>Number(h.kegiatan_id)===Number(selectedId)),...(snapshot.guests||[]).filter(h=>Number(h.kegiatan_id)===Number(selectedId))];
   const visible=q?all.filter(h=>(h.jamaah_nama||'').toLowerCase().includes(q)||(h.jamaah_kk||'').toLowerCase().includes(q)):all;
   const hadir=visible.filter(h=>h.status_hadir==='hadir').sort((a,b)=>new Date(b.hadir_at||0)-new Date(a.hadir_at||0));
   const statusOrder={izin:0,sakit:1,tidak_hadir:2};
@@ -334,12 +336,13 @@ function render(){
     if(sa!==sb)return sa-sb;
     return (a.jamaah_nama||'').localeCompare(b.jamaah_nama||'','id');
   });
-  const total=all.length,hTotal=all.filter(h=>h.status_hadir==='hadir').length,bTotal=total-hTotal,pct=total?Math.round(hTotal/total*100):0;
+  const total=all.length,hTotal=all.filter(h=>h.status_hadir==='hadir').length,bTotal=total-hTotal,required=all.filter(h=>!h.guest),pct=required.length?Math.round(required.filter(h=>h.status_hadir==='hadir').length/required.length*100):0;
 
   document.getElementById('eventTitle').textContent=k.acara_nama||'Acara';
   document.getElementById('eventMeta').textContent=[fmtDate(k.tanggal),k.waktu&&('Pukul '+String(k.waktu).slice(0,5)),k.waktu_selesai&&('–'+String(k.waktu_selesai).slice(0,5)+' WIB'),k.lokasi,k.scope_kelompok||k.kelompok||((k.scope_level||'').toLowerCase()==='desa'?'Desa Perwira':'')].filter(Boolean).join(' · ');
   document.getElementById('sTotal').textContent=total;
   document.getElementById('sHadir').textContent=hTotal;
+  document.getElementById('sGuest').textContent='Tamu hadir: '+all.filter(h=>h.guest&&h.status_hadir==='hadir').length;
   document.getElementById('sBelum').textContent=bTotal;
   document.getElementById('sPct').textContent=pct+'%';
   document.getElementById('bar').style.width=pct+'%';
@@ -348,18 +351,6 @@ function render(){
   document.getElementById('listHadir').innerHTML=renderHadirGrouped(hadir);
   document.getElementById('listBelum').innerHTML=renderBelumGrouped(belum);
   lastHadirIds=new Set(all.filter(h=>h.status_hadir==='hadir').map(h=>String(h.id)));
-}
-async function loadEventGuests(){
-  const eventId=Number(selectedId);
-  const k=events.find(x=>Number(x.id)===eventId);
-  if(!k?.public_token){guestRowsByEvent.set(eventId,[]);return;}
-  const {data,error}=await sb.rpc('dk_terminal_table',{p_token:k.public_token,p_operator_token:token});
-  if(error||!data?.ok)throw new Error(error?.message||data?.error||'Data tamu belum dapat dimuat');
-  guestRowsByEvent.set(eventId,(data.data||[]).filter(r=>r.guest===true).map(r=>({
-    id:r.did,kegiatan_id:eventId,jamaah_did:r.did,jamaah_nama:r.nama,
-    jamaah_kk:'',gender:r.gender,status_hadir:r.status||'tidak_hadir',
-    hadir_at:null,input_via:'manual',guest:true
-  })));
 }
 async function refreshNow(){
   if(refreshing||(!sharedMode&&!token))return;
@@ -374,7 +365,7 @@ async function refreshNow(){
     snapshot=data;
     await ensureGenderMap();
     buildEventOptions();
-    if(!sharedMode)await loadEventGuests();
+
     document.getElementById('main').style.display='';
     document.getElementById('error').style.display='none';
     render();
