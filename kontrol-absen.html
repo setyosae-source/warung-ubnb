@@ -181,7 +181,7 @@ try{
 let snapshot=null,events=[],rows=[],selectedId=null,refreshing=false,lastHadirIds=new Set(),genderMap=new Map();
 const params=new URLSearchParams(location.search);
 const requestedId=Number(params.get('kegiatan')||0)||null;
-const sharedMode=params.has('kegiatan');
+const sharedMode=params.has('kegiatan')&&!token;
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function fmtDate(d){
@@ -319,7 +319,7 @@ function rowHtml(r,i,isHadir){
     +'<div class="side">'+(isHadir
       ?'<div class="time">'+esc(fmtTime(r.hadir_at)||'—')+'</div><div class="via">'+viaText(r)+'</div>'
       :statusBadge(r))
-    +'</div></div>';
+    +(r.guest&&r.photo_available&&!sharedMode?'<button class="guest-photo-btn" type="button" data-guest-photo="'+esc(r.id)+'">Lihat Foto</button>':'')+'</div></div>';
 }
 function render(){
   if(!snapshot||!selectedId)return;
@@ -419,5 +419,24 @@ if(sharedMode){
   showError('Buka tautan kontrol yang dibagikan untuk acara tertentu, atau pilih acara melalui Dashboard Kelompok.');
 }
 </script>
-</body>
+<style>.guest-photo-btn{font:650 11px system-ui;background:#edf7ef;color:#17633b;border:1px solid #bad9c6;border-radius:7px;padding:5px 7px;margin-top:4px;cursor:pointer}#guestPhotoView{width:min(92vw,400px);box-sizing:border-box;border:1px solid #c8dfd1;border-radius:15px;padding:16px;color:#183b2a;background:white}#guestPhotoView::backdrop{background:#102821b5}#guestPhotoView h2{font-size:20px;margin:0 0 8px}#guestPhotoView img{display:block;width:100%;max-height:55dvh;object-fit:contain;border-radius:10px;background:#edf4ee}#guestPhotoView img[hidden]{display:none}#guestPhotoView button{margin-top:12px;border:0;border-radius:8px;padding:9px 14px;background:#17663f;color:white;font-weight:bold}</style>
+<dialog id="guestPhotoView"><h2 id="guestPhotoTitle">Foto Tamu</h2><p id="guestPhotoStatus" role="status"></p><img id="guestPhotoFull" alt="Foto tamu" hidden><button id="guestPhotoClose" type="button">Tutup</button></dialog>
+<script>
+(()=>{
+ const d=document.getElementById('guestPhotoView'),pic=document.getElementById('guestPhotoFull'),status=document.getElementById('guestPhotoStatus'),title=document.getElementById('guestPhotoTitle');let seq=0;
+ document.getElementById('guestPhotoClose').onclick=()=>d.close();
+ d.addEventListener('close',()=>{seq++;pic.removeAttribute('src');pic.hidden=true;status.textContent='';});
+ document.getElementById('main').addEventListener('click',async e=>{
+  const b=e.target.closest('button[data-guest-photo]');if(!b||sharedMode||!token)return;
+  const id=b.dataset.guestPhoto,eventId=Number(selectedId),r=(snapshot?.guests||[]).find(x=>x.id===id&&Number(x.kegiatan_id)===eventId&&x.photo_available);
+  if(!r)return;
+  const run=++seq;title.textContent=r.jamaah_nama||'Foto Tamu';pic.hidden=true;status.textContent='Memuat foto…';if(!d.open)d.showModal();
+  try{const {data,error}=await sb.rpc('dk_guest_photo_get',{p_operator_token:token,p_guest_id:id.slice(2),p_kegiatan_id:eventId});
+   if(run!==seq||!d.open)return;if(error||!data?.ok)throw Error(data?.error||'Foto tidak dapat dimuat.');
+   if(typeof data.photo_base64!=='string'||! /^[A-Za-z0-9+/]+={0,2}$/.test(data.photo_base64))throw Error('Format foto tidak valid.');
+   pic.src='data:image/jpeg;base64,'+data.photo_base64;pic.hidden=false;status.textContent=data.captured_at?'Diambil '+fmtTime(data.captured_at)+' WIB':'Foto kehadiran';
+  }catch(err){if(run===seq&&d.open)status.textContent=err.message||'Foto tidak dapat dimuat.'}
+ });
+})();
+</script></body>
 </html>

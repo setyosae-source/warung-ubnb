@@ -121,7 +121,7 @@ body.hybrid-active:not(.table-mode) .instructions,body.hybrid-active:not(.table-
 }
 </style></head>
 <body>
-<div id="app-version" role="note">Terminal Absen · v2026.12.18 Hybrid</div>
+<div id="app-version" role="note">Terminal Absen · v2026.12.18 Foto Tamu</div>
 <div class="app">
   <section class="hero">
     <div class="brand">
@@ -308,38 +308,66 @@ document.addEventListener('fullscreenchange',()=>setTimeout(focusInput,100));loa
 #guestCheckinDialog button[type=submit]{background:#17663f;color:white;border-color:#17663f}#guestCheckinDialog button:disabled{opacity:.6}
 #guestCheckinMessage{min-height:20px;margin-top:10px;font-size:13px;color:#835218}
 #guestCheckinButton{white-space:nowrap;cursor:pointer}
+#guestPhotoPreview{position:relative;max-width:260px;margin:5px auto;border-radius:12px;overflow:hidden;background:#e6eee8;text-align:center;color:#53665b;font-size:13px}
+#guestPhotoPreview video,#guestPhotoPreview img{display:block;width:100%;max-height:220px;object-fit:contain;background:#102821}#guestPhotoPreview video{transform:scaleX(-1)}#guestPhotoPreview [hidden]{display:none!important}#guestPhotoPlaceholder{padding:18px 10px}#guestPhotoCapture{display:block;width:100%;margin-top:6px}#guestPhotoInfo{font-size:12px;color:#54665c;margin-top:5px}
 </style>
-<dialog id="guestCheckinDialog"><form id="guestCheckinForm"><h2>Absen Tamu</h2><p>Untuk tamu yang belum memiliki kode absen. Kehadiran dicatat pada acara ini.</p><label for="guestCheckinName">Nama lengkap</label><input id="guestCheckinName" maxlength="150" minlength="2" autocomplete="off" required placeholder="Masukkan nama tamu"><label for="guestCheckinGender">Jenis kelamin</label><select id="guestCheckinGender" required><option value="">Pilih jenis kelamin</option><option value="L">Laki-laki</option><option value="P">Perempuan</option></select><div id="guestCheckinMessage" role="status" aria-live="polite"></div><div class="guest-actions"><button id="guestCheckinCancel" type="button">Tutup</button><button id="guestCheckinSubmit" type="submit">Catat Hadir</button></div></form></dialog><script>
+<dialog id="guestCheckinDialog"><form id="guestCheckinForm"><h2>Absen Tamu</h2><p>Untuk tamu yang belum memiliki kode absen. Kehadiran dicatat pada acara ini.</p><label for="guestCheckinName">Nama lengkap</label><input id="guestCheckinName" maxlength="150" minlength="2" autocomplete="off" required placeholder="Masukkan nama tamu"><label for="guestCheckinGender">Jenis kelamin</label><select id="guestCheckinGender" required><option value="">Pilih jenis kelamin</option><option value="L">Laki-laki</option><option value="P">Perempuan</option></select><label>Foto tamu</label><div id="guestPhotoPreview"><div id="guestPhotoPlaceholder">Belum ada foto</div><video id="guestPhotoVideo" autoplay muted playsinline hidden></video><img id="guestPhotoImage" alt="Pratinjau foto tamu" hidden></div><button id="guestPhotoCapture" type="button">Aktifkan Kamera</button><div id="guestPhotoInfo">Foto digunakan sebagai dokumentasi kehadiran dan hanya dapat dilihat pengurus berwenang. Ambil dengan persetujuan tamu.</div><div id="guestCheckinMessage" role="status" aria-live="polite"></div><div class="guest-actions"><button id="guestCheckinCancel" type="button">Tutup</button><button id="guestCheckinSubmit" type="submit">Catat Hadir</button></div></form></dialog><script>
 (()=>{
  const $g=id=>document.getElementById(id),d=$g('guestCheckinDialog'),form=$g('guestCheckinForm'),name=$g('guestCheckinName'),gender=$g('guestCheckinGender'),msg=$g('guestCheckinMessage'),submit=$g('guestCheckinSubmit'),cancel=$g('guestCheckinCancel');
- let saving=false,requestId='',signature='',resumeFace=null;
+ let saving=false,requestId='',signature='',resumeFace=null,photo='',stream=null,cameraRun=0;
+ const video=$g('guestPhotoVideo'),preview=$g('guestPhotoImage'),shoot=$g('guestPhotoCapture'),placeholder=$g('guestPhotoPlaceholder');
+ function stopGuestCamera(){cameraRun++;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;video.hidden=true}
+ function resetPhoto(){stopGuestCamera();photo='';preview.removeAttribute('src');preview.hidden=true;placeholder.hidden=false;shoot.textContent='Aktifkan Kamera';shoot.disabled=false;submit.disabled=true}
+ shoot.onclick=async()=>{
+  if(saving)return;
+  if(stream){
+   if(!video.videoWidth||!video.videoHeight){msg.textContent='Kamera belum siap. Tunggu sebentar.';return}
+   try{const canvas=document.createElement('canvas'),scale=Math.min(1,480/Math.max(video.videoWidth,video.videoHeight));canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
+    let jpeg='';for(const q of [.82,.65,.45,.3]){jpeg=canvas.toDataURL('image/jpeg',q);if(jpeg.startsWith('data:image/jpeg;base64,')&&jpeg.length<=159900)break}
+    if(!jpeg.startsWith('data:image/jpeg;base64,')||jpeg.length>159900)throw Error('Ukuran foto terlalu besar. Ulangi pengambilan foto.');
+    photo=jpeg.split(',')[1];stopGuestCamera();preview.src=jpeg;preview.hidden=false;placeholder.hidden=true;shoot.textContent='Ambil Ulang';submit.disabled=false;msg.textContent='Foto siap disimpan.';
+   }catch(e){msg.textContent=e.message||'Foto belum berhasil diambil.'}
+   return;
+  }
+  if(!navigator.mediaDevices?.getUserMedia){msg.textContent='Kamera tidak tersedia. Gunakan perangkat dengan kamera.';return}
+  const id=++cameraRun;shoot.disabled=true;submit.disabled=true;msg.textContent='Menyiapkan kamera…';
+  try{const cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'user'},width:{ideal:640},height:{ideal:480}},audio:false});
+   if(id!==cameraRun||!d.open){cam.getTracks().forEach(t=>t.stop());return}
+   stream=cam;video.srcObject=cam;video.hidden=false;placeholder.hidden=true;preview.hidden=true;await video.play();
+   if(id!==cameraRun||!d.open)return;
+   photo='';preview.removeAttribute('src');submit.disabled=true;shoot.textContent='Ambil Foto';msg.textContent='Posisikan wajah lalu ambil foto.';
+  }catch(e){if(id===cameraRun){stopGuestCamera();preview.hidden=!photo;placeholder.hidden=!!photo;submit.disabled=!photo;shoot.textContent=photo?'Ambil Ulang':'Aktifkan Kamera';msg.textContent='Kamera gagal dibuka. Periksa izin kamera dan coba lagi.'}}
+  finally{if(d.open&&!saving)shoot.disabled=false}
+ };
+ window.addEventListener('pagehide',stopGuestCamera);
  $g('guestCheckinButton').onclick=()=>{
   if(busy||!eventOpen)return;
   input.blur();try{const f=document.querySelector('#hybridFace iframe');if(f?.contentDocument?.querySelector('video')?.srcObject){resumeFace=f;f.contentDocument.getElementById('stop')?.click()}}catch{}
-  form.reset();msg.textContent='';submit.disabled=false;requestId='';signature='';d.showModal();name.focus();
+  form.reset();resetPhoto();msg.textContent='';requestId='';signature='';d.showModal();name.focus();
  };
  cancel.onclick=()=>{if(!saving)d.close()};
  d.addEventListener('cancel',e=>{if(saving)e.preventDefault()});
- d.addEventListener('close',()=>{try{resumeFace?.contentDocument?.getElementById('start')?.click()}catch{}resumeFace=null;focusInput();});
+ d.addEventListener('close',()=>{resetPhoto();try{resumeFace?.contentDocument?.getElementById('start')?.click()}catch{}resumeFace=null;focusInput();});
  form.addEventListener('submit',async e=>{
   e.preventDefault();if(saving)return;
   const n=name.value.trim().replace(/\s+/g,' '),g=gender.value;
   if(n.length<2||!['L','P'].includes(g)){msg.textContent='Isi nama lengkap dan jenis kelamin.';return}
+  if(!photo){msg.textContent='Ambil foto tamu terlebih dahulu.';return}
   if(signature!==n+'|'+g){requestId=crypto.randomUUID();signature=n+'|'+g}
-  saving=true;submit.disabled=cancel.disabled=name.disabled=gender.disabled=true;msg.textContent='Menyimpan kehadiran…';
+  saving=true;submit.disabled=cancel.disabled=name.disabled=gender.disabled=shoot.disabled=true;msg.textContent='Menyimpan kehadiran…';
   try{
    const gps=null;
    msg.textContent='Menyimpan kehadiran…';
-   const {data,error}=await sb.rpc('dk_guest_checkin',{p_token:token,p_name:n,p_gender:g,p_source:'terminal',p_request_id:requestId,p_gps:gps});
+   const {data,error}=await sb.rpc('dk_guest_checkin_photo',{p_token:token,p_name:n,p_gender:g,p_source:'terminal',p_request_id:requestId,p_photo_base64:photo,p_gps:gps});
    if(error||!data?.ok)throw new Error(data?.error||'Kehadiran belum dapat dikonfirmasi. Coba lagi.');
    setStats(data.stats);tone(!data.already);setResult(data.already?'warn':'success',data.already?'Tamu sudah absen':'HADIR · '+n,'Tamu','✅');
-   msg.textContent=data.already?'Nama ini sudah tercatat hadir.':'Berhasil! '+n+' tercatat hadir sebagai tamu.';
-   requestId='';signature='';form.reset();submit.disabled=true;
+   msg.textContent=data.already?(data.photo_saved?'Nama dan foto sudah tercatat.':'Nama ini sudah tercatat hadir. Foto baru tidak ditambahkan; hubungi pengurus bila perlu koreksi.'):'Berhasil! Kehadiran dan foto '+n+' telah disimpan.';
+   requestId='';signature='';form.reset();resetPhoto();
   }catch(err){msg.textContent=err.message||'Koneksi bermasalah. Coba lagi.';submit.disabled=false}
-  finally{saving=false;cancel.disabled=name.disabled=gender.disabled=false}
+  finally{saving=false;cancel.disabled=name.disabled=gender.disabled=shoot.disabled=false}
  });
- name.addEventListener('input',()=>{if(!saving)submit.disabled=false});
- gender.addEventListener('change',()=>{if(!saving)submit.disabled=false});
+ name.addEventListener('input',()=>{if(!saving)submit.disabled=!photo});
+ gender.addEventListener('change',()=>{if(!saving)submit.disabled=!photo});
 })();
 </script></body>
 </html>
