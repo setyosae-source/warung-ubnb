@@ -1,7 +1,7 @@
 'use strict';
 const API='https://skltbmcrqutevmtcxqxj.supabase.co/rest/v1/rpc/';
 const KEY='sb_publishable_-_oDmSzXdOTzEBcthp8v9w_p3zA1VXX';
-const BUILD='20261231-v5';
+const BUILD='20261231-v6';
 const LIVE='74018c1b-8bde-45f0-8ac9-23386a1bc30d';
 const role=document.body.dataset.role,params=new URLSearchParams(location.search),$=id=>document.getElementById(id);
 let event=params.get('event')||LIVE,token=role==='board'?(params.get('key')||''):sessionStorage.getItem(role==='admin'?'fr-admin':'fr-'+event)||'',state=null,offset=0,busy=false,polling=false,lastRender='',events=[],pending=null,resumeMode=false;

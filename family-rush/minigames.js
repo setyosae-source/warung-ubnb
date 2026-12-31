@@ -13,9 +13,9 @@ function stop(){if(!active)return;clearInterval(active.timer);document.removeEve
 function mount(el,s,config){
  if(!el){stop();return;}
  const key=el.dataset.key;if(active?.key===key){active.s=s;active.config=config;merge(active,s.my_game);draw(active);return;}
- stop();const gender=sessionStorage.getItem('fr-avatar')||'male';const a=active={el,key,s,config,lane:1,slot:-1,attempts:new Map(),pending:new Set(),gender,points:0,flash:'',lastRunnerSlot:-1};
+ stop();const gender=sessionStorage.getItem('fr-avatar-'+(s.me?.id||'preview'))||s.me?.gender||'male';const a=active={el,key,s,config,lane:1,slot:-1,attempts:new Map(),pending:new Set(),gender,points:0,flash:'',lastRunnerSlot:-1};
  el.innerHTML='<div class="game-top"><span class="pill">'+esc(s.question.title)+'</span><span class="game-live-score">0 poin</span><label class="avatar-picker">Tokoh <select aria-label="Pilih tokoh"><option value="male">Remaja laki-laki</option><option value="female">Remaja perempuan</option></select></label></div><div class="mini-scene">'+scene(s.question,gender)+'</div><div class="game-status" aria-live="polite"></div><div class="game-personal-time"></div><div class="game-feedback" aria-live="polite"></div>';
- const picker=el.querySelector('select');picker.value=gender;picker.onchange=()=>{a.gender=picker.value;sessionStorage.setItem('fr-avatar',a.gender);el.querySelectorAll('.young-person').forEach(n=>{const box=document.createElement('div');box.innerHTML=hero(a.gender);n.replaceWith(box.firstChild)});};
+ const picker=el.querySelector('select');picker.value=gender;picker.onchange=()=>{a.gender=picker.value;sessionStorage.setItem('fr-avatar-'+(s.me?.id||'preview'),a.gender);el.querySelectorAll('.young-person').forEach(n=>{const box=document.createElement('div');box.innerHTML=hero(a.gender);n.replaceWith(box.firstChild)});};
  el.querySelectorAll('[data-game-choice]').forEach(b=>b.onclick=()=>input(a,Number(b.dataset.gameChoice)));
  el.querySelectorAll('[data-move]').forEach(b=>b.onclick=()=>move(a,Number(b.dataset.move)));
  a.keyboard=e=>{if(config.role!=='player'||s.question.kind!=='runner'||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;if(e.key==='ArrowLeft'||e.key==='a'){e.preventDefault();move(a,-1)}if(e.key==='ArrowRight'||e.key==='d'){e.preventDefault();move(a,1)}};document.addEventListener('keydown',a.keyboard);

@@ -18,7 +18,7 @@ Tidak ada ketua maupun pemilihan ketua. Setelah tim terbentuk panitia langsung k
 3. Matematika: persentase bertingkat, rata-rata, laju kerja, luas, pola bilangan.
 4. Lima game: Pukul Tikus, Pohon Kebaikan, Perjalanan Ngaji, Rumah yang Mendukung, Langkah Anak Berbakti.
 
-Kuis **10 detik per soal**. Game memiliki persiapan tiga detik lalu durasi 18/18/24/30/30 detik. Tikus dan pohon +1 tepat/−1 keliru, minimum nol. Runner: bintang +1, rintangan −1, jalur kosong 0. Motor berdua memakai helm lalu mogok, tokoh melanjutkan berjalan. Pilihan keluarga: lima keputusan, masing-masing enam detik, +1 tepat. Semua tahapan dan skor dihitung server. Satu input pertama per tahap terkunci. Tokoh laki-laki/perempuan dapat dipilih tanpa mengubah data jamaah.
+Kuis **10 detik per soal**. Game memiliki persiapan tiga detik lalu durasi 18/18/24/30/30 detik. Tikus dan pohon +1 tepat/−1 keliru, minimum nol. Runner: bintang +1, rintangan −1, jalur kosong 0. Motor berdua memakai helm lalu mogok, tokoh melanjutkan berjalan. Pilihan keluarga: lima keputusan, masing-masing enam detik, +1 tepat. Semua tahapan dan skor dihitung server. Satu input pertama per tahap terkunci. Tokoh mengikuti jenis kelamin pada identitas peserta sendiri bila tersedia, dan dapat dipilih ulang tanpa mengubah data jamaah.
 
 ## Penilaian
 Nilai kuis adalah 1 bila benar dan 0 bila salah. Nilai setiap game adalah poin bersih dibagi target maksimum, dibatasi 0–1. Setiap tantangan memiliki bobot sama. Nilai tim merupakan rata-rata seluruh anggota terdaftar dan seluruh tantangan; peserta yang tidak bermain bernilai nol.
@@ -46,7 +46,7 @@ Halaman statis; QR memakai salinan lokal qrcodejs 1.0.0. API `public.family_rush
 Polling 1,5 detik; countdown lokal dikoreksi terhadap waktu server. Tidak ada audio.
 
 
-## Versi hijau-kuning v5
+## Versi hijau-kuning v6
 Tema hijau terang dan kuning, garis merah putih Indonesia. `bright.css` memuat tema dan ilustrasi CSS asli; `minigames.js` adalah mesin game tanpa audio/dependensi eksternal. Node game dipertahankan saat polling sehingga karakter, input dan animasi tidak diulang. Kontrol mouse/touch/keyboard tersedia sesuai game.
 
 Pengujian tambahan mencakup kelima game, pohon berbuah, pergantian motor ke berjalan, tokoh perempuan, input pertama terkunci, waktu pribadi, polling stabil, skor parsial/penalti/anggota tidak bermain, redaksi kunci cerita, dan podium manual setelah 20 tantangan. Hasil latihan lama dipertahankan.
