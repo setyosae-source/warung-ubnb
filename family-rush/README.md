@@ -1,6 +1,6 @@
-# FAMILY RUSH · Perwira 4 · v7
+# FAMILY RUSH · Perwira 4 · v8
 
-Acara 31 Desember 2026. Pendaftaran resmi 19.50–20.00 WIB mengikuti server. Minimal tiga peserta per tim: satu keluarga berisi tiga peserta atau lebih tetap utuh; keluarga kecil digabung acak tanpa dipecah. Semua anggota menjawab/bermain sendiri. Tidak ada ketua.
+Acara 31 Desember 2026. Pendaftaran resmi dibuka manual oleh panitia melalui **Buka Pendaftaran · 10 menit**. Tidak dibuka otomatis pukul 19.50. Sebelum dibuka, layar menunggu tanpa QR/countdown. Setelah dibuka, QR dan countdown maksimal sepuluh menit muncul. Panitia dapat menekan **Tutup Pendaftaran** kapan saja sebelum tenggat; setelah tutup langsung dapat membentuk tim. Pembukaan ulang/reset tenggat ditolak. Semua validasi mengikuti server. Minimal tiga peserta per tim: satu keluarga berisi tiga peserta atau lebih tetap utuh; keluarga kecil digabung acak tanpa dipecah. Semua anggota menjawab/bermain sendiri. Tidak ada ketua.
 
 ## Identitas dan akses
 - Peserta: `index.html`, kode absen atau pencarian nama UBAID; satu DID dihitung sekali. Peserta terdaftar dapat menyambung kembali sesudah penutupan.
@@ -36,3 +36,5 @@ Tema hijau terang/kuning dengan aksen merah putih. Ilustrasi/animasi CSS asli; t
 Tabel game berada di schema private dengan RLS dan akses langsung dicabut. API memvalidasi sesi, lingkup acara, tim, tahap, nomor tantangan dan tenggat. `fr_game_run` menyimpan progres penyelesaian; `fr_game_attempt` menyimpan permintaan ber-ID unik untuk mencegah retry menggandakan progres. Klien tidak menentukan skor atau waktu resmi. Kunci cerita disembunyikan sampai pembahasan; umpan balik diberikan hanya untuk pilihan yang dikirim peserta.
 
 Tes SQL transaksi rollback: kuis sepuluh detik, petunjuk terlihat selama persiapan sepuluh detik, input awal ditolak, game dua puluh detik, tanpa deadline untuk penyelesaian, salah tidak merusak pohon, retry idempoten, langkah tidak bisa dilompati, waktu selesai lebih dari dua puluh detik, selesai otomatis, penutupan hanya panitia, progres parsial, normalisasi seluruh anggota dan podium manual. Tes DOM: lima game, efek pukulan, pertumbuhan sampai berbuah, jeda refleksi tanpa pergantian otomatis, waktu beku saat selesai, adegan tidak diulang polling, kontrol laptop, QR, podium dan regresi fokus login. Pengujian browser interaktif seluruh game belum dilakukan; tes DOM dan SQL berjalan terpisah.
+
+Pengujian pembukaan manual: melewati jadwal lama tetap tidak membuka pendaftaran; hanya panitia dapat membuka/menutup; jendela sepuluh menit dimulai saat tombol ditekan; penutupan awal menolak pendaftar baru; peserta lama tetap dapat tersambung; pembentukan tim setelah penutupan; QR/countdown mengikuti fase tanpa menghapus fokus input identitas.
