@@ -3,7 +3,7 @@ const API='https://skltbmcrqutevmtcxqxj.supabase.co/rest/v1/rpc/';
 const KEY='sb_publishable_-_oDmSzXdOTzEBcthp8v9w_p3zA1VXX';
 const LIVE='74018c1b-8bde-45f0-8ac9-23386a1bc30d';
 const role=document.body.dataset.role,params=new URLSearchParams(location.search),$=id=>document.getElementById(id);
-let event=params.get('event')||LIVE,token=role==='board'?(params.get('key')||''):sessionStorage.getItem(role==='admin'?'fr-admin':'fr-'+event)||(role==='admin'?sessionStorage.getItem('ubaid-perwira-token'):'')||'',state=null,offset=0,busy=false,polling=false,lastRender='',events=[],pending=null,resumeMode=false;
+let event=params.get('event')||LIVE,token=role==='board'?(params.get('key')||''):sessionStorage.getItem(role==='admin'?'fr-admin':'fr-'+event)||'',state=null,offset=0,busy=false,polling=false,lastRender='',events=[],pending=null,resumeMode=false;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const serverNow=()=>Date.now()+offset;
 const labels=['A','B','C','D'];
@@ -20,9 +20,49 @@ function teamFor(s){return (s.teams||[]).find(t=>t.id===s.me?.team_id);}
 function scoreTable(s){return '<table class="scores"><thead><tr><th>#</th><th>Tim</th><th>Benar</th><th>Poin</th></tr></thead><tbody>'+(s.leaderboard||[]).slice(0,role==='board'?10:100).map(t=>'<tr class="'+(t.id===s.me?.team_id?'me':'')+'"><td>'+t.rank+'</td><td>'+esc(t.label)+'<br><small>'+(t.captain?'Ketua: '+esc(t.captain):t.members+' peserta')+'</small></td><td>'+t.correct+'</td><td><span class="score">'+t.points+'</span></td></tr>').join('')+'</tbody></table>';}
 function teams(s){return '<div class="teamgrid">'+(s.teams||[]).map(t=>'<article class="team"><h3>'+esc(t.label)+'</h3><span class="pill">'+t.members.length+' peserta</span><ul class="list">'+t.members.map(m=>'<li>'+esc(m.name)+(m.id===t.captain?' <span class="captain">★ Ketua</span>':'')+'<br><small>'+esc(m.family)+'</small></li>').join('')+'</ul></article>').join('')+'</div>';}
 function visual(v){if(!v)return '';return '<div class="visual">'+v.items.map(x=>v.kind==='shapes'?'<span class="circle '+esc(x)+'"></span>':'<span class="symbol">'+esc(x)+'</span>').join('')+'</div>';}
-function loginForm(){if(role==='admin')return '<section class="panel"><h1>Kontrol panitia.</h1><p>Gunakan akun pengurus Dashboard Kelompok / UBAID yang memiliki akses PW4 atau desa.</p><form id="login"><label for="username">Username pengurus</label><input id="username" autocomplete="username" required><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required><div class="actions"><button class="primary">Masuk panitia</button></div></form></section>';
-const opened=state&&serverNow()>=Date.parse(state.opens_at),closed=state&&(serverNow()>=Date.parse(state.closes_at)||state.phase!=='registration');return '<section class="hero panel"><div class="eyebrow">3 hadiah · 3 tim terbaik</div><h1>Kompak keluarga.<br>Rebut puncaknya!</h1><p>Satu anggota, satu HP. Tim keluarga dibentuk otomatis setelah pendaftaran ditutup.</p><div class="row between"><div><small>'+(closed?'Pendaftaran sudah ditutup':opened?'Pendaftaran ditutup pukul 20.00 WIB':'Pendaftaran dibuka pukul 19.50 WIB')+'</small><br>'+timer(opened?state.closes_at:state.opens_at)+'</div><span class="pill">'+(state?.registered||0)+' peserta</span></div></section><section class="panel"><h2>Masuk sebagai peserta</h2><p class="muted">Isi nama lengkap sesuai data jamaah dan kode absen pribadi 4 digit. Keluarga terhubung otomatis.</p><form id="login"><label for="name">Nama lengkap</label><input id="name" autocomplete="name" required maxlength="160"><label for="code">Kode absen pribadi</label><input id="code" inputmode="numeric" type="password" pattern="[0-9]{4}" maxlength="4" required autocomplete="off"><div class="actions"><button id="joinbtn" class="primary" '+(!opened||closed?'disabled':'')+'>Daftar game</button></div></form><p class="muted">Sudah terdaftar tetapi HP terputus? <button id="resume" type="button">Masuk kembali</button></p><small>Belum mengetahui kode absen? Hubungi panitia. Satu orang dihitung satu peserta, meskipun masuk dari lebih dari satu HP.</small></section>';}
-function bindLogin(){if(!$('login'))return;$('login').onsubmit=e=>{e.preventDefault();task(async()=>{if(role==='admin'){const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode($('password').value));const hash=[...new Uint8Array(digest)].map(v=>v.toString(16).padStart(2,'0')).join('');const r=await rpc('dk_attendance_login',{p_username:$('username').value.trim(),p_password_hash:hash});token=r.token;sessionStorage.setItem('fr-admin',token);await loadEvents();}else{const r=await call('join',{name:$('name').value.trim(),code:$('code').value});token=r.token;sessionStorage.setItem('fr-'+event,token);}lastRender='';await refresh();});};if($('resume'))$('resume').onclick=()=>{resumeMode=true;$('joinbtn').disabled=false;$('joinbtn').textContent='Masuk kembali';$('resume').disabled=true;notice('Masuk kembali hanya untuk peserta yang sudah terdaftar sebelum pendaftaran ditutup.');};}
+function loginForm(){
+ const admin=role==='admin',opened=state&&serverNow()>=Date.parse(state.opens_at),closed=state&&(serverNow()>=Date.parse(state.closes_at)||state.phase!=='registration');
+ const hero=admin?'<section class="hero panel"><div class="eyebrow">Kontrol panitia</div><h1>Masuk dengan UBAID.</h1><p>Akses khusus <b>Setyo Nugroho</b>. Gunakan kode absen atau cari nama Bapak. Kunci login mengikuti PIN UBAID yang sudah aktif.</p></section>':'<section class="hero panel"><div class="eyebrow">3 hadiah · 3 tim terbaik</div><h1>Kompak keluarga.<br>Rebut puncaknya!</h1><p>Satu anggota, satu HP. Tim keluarga dibentuk otomatis setelah pendaftaran ditutup.</p><div class="row between"><div><small>'+(closed?'Pendaftaran sudah ditutup':opened?'Pendaftaran ditutup pukul 20.00 WIB':'Pendaftaran dibuka pukul 19.50 WIB')+'</small><br>'+timer(opened?state.closes_at:state.opens_at)+'</div><span class="pill">'+(state?.registered||0)+' peserta</span></div></section>';
+ return hero+'<section class="panel"><h2>'+(admin?'Identitas panitia':'Masuk sebagai peserta')+'</h2><form id="login"><label for="identity-query">Kode absen atau nama</label><input id="identity-query" type="text" autocomplete="off" maxlength="100" placeholder="Ketik 4 digit kode absen, atau cari nama" required><p class="muted">Lupa kode? Ketik minimal dua huruf nama, lalu pilih identitas yang sesuai.</p><div id="identity-results" class="stack" aria-live="polite"></div><div class="actions"><button id="joinbtn" class="primary" '+(!admin&&(!opened||closed)?'disabled':'')+'>Cari / Masuk</button></div></form>'+(!admin?'<p class="muted">Sudah terdaftar tetapi HP terputus? <button id="resume" type="button">Masuk kembali</button></p><small>Identitas dan keluarga mengikuti data UBAID. Satu orang tetap dihitung satu peserta meskipun masuk dari beberapa HP.</small>':'')+'</section>';
+}
+let lookupSequence=0,lookupTimer=null;
+function canJoin(){return role==='admin'||resumeMode||state&&state.phase==='registration'&&serverNow()>=Date.parse(state.opens_at)&&serverNow()<Date.parse(state.closes_at);}
+async function acceptIdentity(person){
+ if(role==='admin'){
+  const access=window.UBNBModuleAccess;if(!access)throw Error('Modul UBAID belum termuat. Muat ulang halaman.');
+  access.configure('https://skltbmcrqutevmtcxqxj.supabase.co',KEY);
+  await access.select(person.did);
+  const verified=await access.gate('database',{initial:true,requirePin:true,purpose:'Panitia FAMILY RUSH'});
+  if(!verified)return;
+  const r=await rpc('family_rush_identity',{p_action:'owner_login',p_query:'',p_data:{entry:verified.entry_token}});
+  token=r.token;sessionStorage.setItem('fr-admin',token);await loadEvents();
+ }else{
+  if(!canJoin())throw Error('Pendaftaran belum dibuka atau sudah ditutup.');
+  const r=await call('join',{did:person.did});token=r.token;sessionStorage.setItem('fr-'+event,token);
+ }
+ lastRender='';state=await call('state');render(state);
+}
+async function lookupIdentity(enter=false){
+ const input=$('identity-query');if(!input)return;
+ const query=input.value.trim(),generation=++lookupSequence,target=$('identity-results');
+ if(query.length<2){target.replaceChildren();return;}
+ target.textContent='Mencari identitas UBAID…';
+ try{
+  const r=await rpc('family_rush_identity',{p_action:role==='admin'?'lookup_owner':'lookup',p_query:query,p_data:{}});
+  if(generation!==lookupSequence||!$('identity-query')||$('identity-query').value.trim()!==query)return;
+  const people=r.people||[];
+  if(!people.length){target.textContent=role==='admin'?'Identitas tidak cocok. Panel panitia hanya untuk Setyo Nugroho.':'Tidak ditemukan. Periksa kode atau coba potongan nama lain.';return;}
+  if(enter&&people.length===1&&canJoin()){await acceptIdentity(people[0]);return;}
+  target.innerHTML=people.map((p,i)=>'<button type="button" class="choice" data-identity="'+i+'"><span><b style="display:block;background:transparent;padding:0">'+esc(p.nama)+'</b><small>'+esc(p.kelompok)+' · Keluarga '+esc(p.keluarga)+'</small></span></button>').join('');
+  target.querySelectorAll('[data-identity]').forEach(b=>b.onclick=()=>task(()=>acceptIdentity(people[Number(b.dataset.identity)])));
+ }catch(e){if(generation===lookupSequence)target.textContent=e.message;}
+}
+function bindLogin(){
+ if(!$('login'))return;
+ $('login').onsubmit=e=>{e.preventDefault();clearTimeout(lookupTimer);task(()=>lookupIdentity(true));};
+ $('identity-query').oninput=()=>{clearTimeout(lookupTimer);++lookupSequence;lookupTimer=setTimeout(()=>lookupIdentity(false),300);};
+ if($('resume'))$('resume').onclick=()=>{resumeMode=true;$('joinbtn').disabled=false;$('joinbtn').textContent='Cari / Masuk kembali';$('resume').disabled=true;notice('Masuk kembali hanya untuk peserta yang sudah terdaftar sebelum pendaftaran ditutup.');};
+}
 function showLogin(){if(!$('login')){$('app').innerHTML=loginForm();bindLogin();}lastRender='login';}
 async function loadEvents(){const r=await call('admin_events');events=r.events;}
 function adminControls(s){return '<section class="panel"><div class="row"><label>Acara<select id="events">'+events.map(e=>'<option value="'+esc(e.id)+'" '+(e.id===event?'selected':'')+'>'+esc(e.title)+' · '+esc(e.mode)+'</option>').join('')+'</select></label><button id="new-test">Buat sesi latihan</button><a href="'+esc(boardLink(s))+'" target="_blank" rel="noopener">Buka layar utama ↗</a></div><p><span class="pill">'+esc(s.mode==='test'?'LATIHAN — terpisah dari acara resmi':'ACARA RESMI')+'</span></p><div class="row"><img id="qr" alt="QR masuk FAMILY RUSH" src="qr-live.svg" '+(event!==LIVE?'hidden':'')+'><div><h3>Link peserta</h3><p class="linktext">'+esc(playerLink())+'</p><button id="copy">Salin link peserta</button></div></div><p class="muted">Acara resmi: 31 Desember 2026, pendaftaran 19.50–20.00 WIB. Link boleh disiapkan lebih awal, pendaftaran mengikuti waktu server.</p><div class="actions">'+(s.mode==='test'&&s.phase==='registration'?'<button data-act="close_test">Tutup pendaftaran latihan</button>':'')+(s.phase==='registration'?'<button class="primary" data-act="form_teams" '+(serverNow()<Date.parse(s.closes_at)?'disabled':'')+'>Bentuk Tim</button>':'')+(s.phase==='teams'?'<button class="primary" data-act="start_vote">Mulai pilih ketua · 30 detik</button>':'')+(['ready','reveal'].includes(s.phase)?'<button class="primary" data-act="next">'+(s.question_no>=s.total_questions-1?'Tampilkan podium':s.phase==='ready'?'Mulai game':'Lanjut soal '+(s.question_no+2))+'</button>':'')+'</div></section>';}

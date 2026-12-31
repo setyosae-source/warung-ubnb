@@ -3,8 +3,8 @@
 Game live multi-HP untuk 31 Desember 2026. Halaman baru berdiri sendiri dan tidak mengubah absensi maupun data induk jamaah.
 
 ## Halaman
-- `index.html`: peserta, nama lengkap + kode absen pribadi empat digit. Satu DID dihitung sekali meskipun masuk dari beberapa HP. Keluarga mengikuti `jamaah_desa.keluarga_id`; data tanpa keluarga masuk sebagai satu peserta yang dapat digabung.
-- `admin.html`: login akun Dashboard Kelompok/UBAID, hanya pemilik/pengurus desa/PW4. Token portal UBAID yang masih berlaku dapat dipakai kembali.
+- `index.html`: peserta, satu kolom kode absen empat digit atau pencarian nama seperti UBAID. Satu DID dihitung sekali meskipun masuk dari beberapa HP. Keluarga mengikuti `jamaah_desa.keluarga_id`; data tanpa keluarga masuk sebagai satu peserta yang dapat digabung.
+- `admin.html`: login kode absen atau pencarian nama; hanya identitas Setyo Nugroho yang dapat menjadi panitia. PIN/kunci login menggunakan modul UBAID yang sudah aktif, kemudian server memvalidasi pemilik terverifikasi. Akun pengurus lain dan sesi username/password lama tidak diberi akses panitia.
 - `layar.html`: layar proyektor dengan key khusus. Buka tautan dari panel panitia. Jangan membagikan link layar sebagai link peserta.
 
 ## Acara resmi
