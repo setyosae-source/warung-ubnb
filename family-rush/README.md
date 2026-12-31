@@ -1,35 +1,36 @@
 # FAMILY RUSH · Perwira 4
 
-Game live multi-HP untuk 31 Desember 2026. Halaman baru berdiri sendiri dan tidak mengubah absensi maupun data induk jamaah.
+Game live multi-HP untuk 31 Desember 2026. Halaman berdiri sendiri; data absensi dan data induk jamaah tetap digunakan sebagai sumber identitas.
 
-## Halaman
-- `index.html`: peserta, satu kolom kode absen empat digit atau pencarian nama seperti UBAID. Satu DID dihitung sekali meskipun masuk dari beberapa HP. Keluarga mengikuti `jamaah_desa.keluarga_id`; data tanpa keluarga masuk sebagai satu peserta yang dapat digabung.
-- `admin.html`: login kode absen atau pencarian nama; hanya identitas Setyo Nugroho yang dapat menjadi panitia. PIN/kunci login menggunakan modul UBAID yang sudah aktif, kemudian server memvalidasi pemilik terverifikasi. Akun pengurus lain dan sesi username/password lama tidak diberi akses panitia.
-- `layar.html`: layar proyektor dengan key khusus. Buka tautan dari panel panitia. Jangan membagikan link layar sebagai link peserta.
+## Halaman dan akses
+- `index.html`: satu kolom kode absen atau pencarian nama seperti UBAID. Satu DID dihitung sekali meskipun masuk dari beberapa HP. Keluarga mengikuti data jamaah.
+- `admin.html`: hanya identitas Setyo Nugroho, DID 4075, dengan verifikasi PIN UBAID yang aktif. Sesi pengurus lain dan login username/password lama tidak memberi akses panitia.
+- `layar.html`: buka tautan berkunci dari panel panitia. Bagikan tautan peserta, bukan tautan layar.
 
 ## Acara resmi
-Pendaftaran 31 Desember 2026 pukul 19.50 sampai sebelum 20.00 WIB, divalidasi server. Panitia menyalin link atau menampilkan QR. Setelah waktu habis, klik **Bentuk Tim**. Keluarga berisi minimal tiga peserta tetap utuh; keluarga kecil diacak menjadi tim minimal tiga tanpa memecah keluarga. Sisa keluarga kecil bergabung ke tim terkecil. Minimal tiga peserta total diperlukan.
+Pendaftaran 31 Desember 2026 pukul 19.50 sampai sebelum 20.00 WIB, mengikuti server. Setelah tutup, panitia klik **Bentuk Tim**. Keluarga dengan minimal tiga peserta tetap utuh; keluarga kecil diacak menjadi tim minimal tiga tanpa memecah keluarga. Sisa keluarga kecil bergabung ke tim terkecil. Minimal tiga peserta total diperlukan.
 
-Klik **Mulai pilih ketua** untuk hitung mundur 30 detik. Suara terbanyak menang; hasil seri atau tanpa suara dipilih acak. Pemilihan selesai otomatis pada permintaan pembaruan pertama sesudah tenggat. Setelah nama ketua tampil, klik **Mulai game**.
+Tidak ada ketua maupun pemilihan ketua. Setelah tim terbentuk panitia langsung klik **Mulai Game**. Setiap anggota mengirim jawaban sendiri dari HP masing-masing. Jawaban pertama terkunci dan waktunya dicatat server. Peserta lama dapat menyambung kembali setelah penutupan; peserta baru tidak dapat mendaftar lagi.
 
-Anggota memilih usulan lewat HP. Ketua juga memilih usulan sendiri, lalu mengirim jawaban final. Jawaban resmi pertama terkunci; hanya ketua yang dapat mengirim. Semua anggota menerima hasil yang sama. Putus koneksi tidak menghapus peserta atau poin; identitas terdaftar dapat masuk kembali setelah penutupan, peserta baru tidak.
+12 soal, tiga babak: Mata Elang, Ingatan Keluarga, Rebut Puncak, masing-masing empat soal. Waktu menjawab **10 detik per soal**. Babak ingatan menampilkan gambar enam detik terlebih dahulu, kemudian gambar disembunyikan dan waktu menjawab sepuluh detik dimulai. Kunci jawaban baru dikirim setelah waktu habis.
 
-12 soal dalam tiga babak: Mata Elang (4), Ingatan Keluarga (4), Rebut Puncak (4). Soal biasa 20 detik. Babak ingatan menampilkan gambar 6 detik, menyembunyikannya, kemudian membuka pertanyaan selama 20 detik. Waktu dan kunci jawaban disimpan di server; gambar tidak dikirim pada tahap menjawab dan kunci tidak dikirim sebelum hasil dibuka.
+## Penilaian
+Untuk setiap soal, persentase benar dan waktu rata-rata dihitung terhadap seluruh anggota terdaftar dalam tim. Tidak menjawab dihitung salah dengan waktu sepuluh detik. Waktu jawaban salah tetap dicatat. Hasil seluruh soal dirata-ratakan; peringkat ditentukan persentase benar tertinggi lalu waktu rata-rata tercepat. Tim besar tidak mendapat keunggulan dari jumlah jawaban mentah. Jika seluruh nilai sama, UUID tim mengurutkan hasil secara stabil.
 
-Babak 1–2: benar 100 poin; babak 3: benar 150 poin. Bonus kecepatan 0–20 poin. Peringkat: total poin, jumlah benar, lalu total waktu menjawab; ID tim mengurutkan hasil yang sepenuhnya sama secara stabil. Top Chart diperbarui setelah setiap soal. Selesai soal 12, klik **Tampilkan podium**. Tiga tim teratas menerima tiga hadiah.
+Top Chart diperbarui setelah setiap soal. Setelah soal terakhir selesai, panitia klik **Tutup Permainan · Tampilkan Podium**. Podium tidak muncul otomatis; animasi juara 1, 2, dan 3 berjalan setelah tombol itu diklik.
+
+## Layar utama
+Sebelum registrasi: countdown pembukaan. Saat registrasi: QR dinamis, tautan, countdown penutupan, jumlah peserta dan nama pendaftar. Setelah tutup: menunggu pembentukan tim. Saat permainan: dua bagian, Top Chart dan status/soal/progres jawaban. Akhir: podium animasi dan hasil akhir. Layar kecil menumpuk kedua bagian agar tetap terbaca; preferensi reduced-motion dihormati.
 
 ## Latihan
-Panel panitia menyediakan **Buat sesi latihan**. Pendaftaran latihan berlangsung 10 menit dan dapat ditutup lebih awal dengan tombol khusus latihan. Peserta menggunakan link latihan dan identitas jamaah yang sama, tetapi semua pendaftaran, tim dan skor terpisah dari acara resmi. QR statis khusus acara resmi; gunakan salinan link untuk latihan.
+Panel panitia menyediakan **Buat sesi latihan**. Pendaftaran berlangsung sepuluh menit dan dapat ditutup lebih awal khusus latihan. Gunakan sesi latihan baru untuk mencoba penilaian individual. Data latihan lama tetap tersimpan; data acara resmi terpisah. QR mengikuti sesi yang dipilih.
 
-## Implementasi
-Halaman statis tanpa dependensi runtime eksternal. QR SVG dibuat lokal. API `public.family_rush` memanggil dispatcher di schema private. Semua tabel game memakai RLS dan tidak memberikan akses tabel langsung kepada anon/authenticated. Dispatcher memvalidasi token peserta atau sesi pengurus, lingkup PW4, tenggat, fase, keanggotaan tim dan ketua. Mutasi permainan dikunci pada row acara agar pembentukan tim dan jawaban final tidak berlomba.
+## Implementasi dan validasi
+Halaman statis; QR memakai salinan lokal qrcodejs 1.0.0. API `public.family_rush` memanggil dispatcher private. Tabel game memakai RLS, tanpa akses tabel langsung bagi anon/authenticated. Server memvalidasi sesi, lingkup PW4, tenggat, fase dan keanggotaan. Mutasi penting mengunci baris acara. Bank soal dan kunci dikonfigurasi langsung di database, tidak diterbitkan dalam aset publik.
 
-Bank soal telah dikonfigurasi langsung di database; kunci jawaban tidak disertakan dalam aset publik. Sesi uji menyalin bank soal server. Jangan menambahkan file JSON kunci jawaban ke halaman publik.
+- Tes SQL transaksi rollback: tim ukuran 3/4/5, keluarga utuh, jawaban individual terkunci, waktu sepuluh detik, penolakan jawaban terlambat dan tahap ingatan, normalisasi skor, nonrespons, dua belas soal dan penutupan podium manual.
+- Tes DOM: jawaban setiap anggota, countdown–QR–penutupan, layar terbagi, progres, podium hanya saat selesai dan animasi tidak berulang setiap polling.
+- Regresi login: kolom dan fokus tetap stabil selama polling, sesi kosong/kedaluwarsa.
+- Pemeriksaan sintaks JavaScript. Browser visual penuh belum diuji karena binary Chromium tidak tersedia pada lingkungan kerja.
 
-## Validasi
-- SQL transaksi yang di-rollback: minimal tim, keluarga tidak dipecah, semua peserta tertampung, pembentukan ulang ditolak, ketua otomatis, anggota tak bisa kirim final, jawaban resmi terkunci, skor benar, kunci tidak bocor, tahap ingatan, jawaban basi ditolak.
-- SQL transaksi yang di-rollback: pendaftaran sebelum waktu ditolak, satu identitas tidak dihitung ganda, peserta lama bisa menyambung kembali, peserta baru ditolak setelah penutupan.
-- Tes DOM: login peserta, voting ketua, usulan anggota, tombol khusus ketua, kunci jawaban final, tahap ingatan, tombol pembentukan tim mengikuti waktu server.
-- `node --check` lolos. Browser visual penuh belum diuji karena binary Chromium tidak tersedia pada lingkungan kerja.
-
-Polling sinkronisasi 1,5 detik; timer lokal dikoreksi terhadap waktu server. Tidak ada musik atau efek audio.
+Polling 1,5 detik; countdown lokal dikoreksi terhadap waktu server. Tidak ada audio.
